@@ -45,6 +45,7 @@ interface VerticalTimelineProps {
   occurrences: ExpandedOccurrence[];
   unscheduledTasks: Task[];
   overdueCount: number;
+  lastScheduledEndMinutes?: number | null;
   onToggleComplete: (occ: ExpandedOccurrence) => void;
   onOpenOccurrence: (occ: ExpandedOccurrence) => void;
   onMoveOccurrence: (occ: ExpandedOccurrence, newStartMinutes: number) => void;
@@ -85,6 +86,7 @@ export function VerticalTimeline({
   occurrences,
   unscheduledTasks,
   overdueCount,
+  lastScheduledEndMinutes = null,
   onToggleComplete,
   onOpenOccurrence,
   onMoveOccurrence,
@@ -499,11 +501,16 @@ export function VerticalTimeline({
           {adaptiveLayout.gaps.map((gap) => {
             const suggestedDur = capGapDefaultDuration(gap.durationMinutes, 60);
             const isLargeGap = gap.heightPx >= 78;
-            const gapDefaultStart =
-              isToday &&
-              nowMinutes !== null &&
-              nowMinutes > gap.startMin &&
-              nowMinutes < gap.endMin - 15
+            const chainedInGap =
+              lastScheduledEndMinutes !== null &&
+              lastScheduledEndMinutes >= gap.startMin &&
+              lastScheduledEndMinutes <= gap.endMin - 15;
+            const gapDefaultStart = chainedInGap
+              ? snapMinutes(lastScheduledEndMinutes, 15)
+              : isToday &&
+                  nowMinutes !== null &&
+                  nowMinutes > gap.startMin &&
+                  nowMinutes < gap.endMin - 15
                 ? snapMinutes(Math.ceil(nowMinutes), 15)
                 : snapMinutes(gap.startMin, 15);
 

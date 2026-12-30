@@ -183,12 +183,8 @@ export function getChainedNextStartMinutes(
   maxEndMinutes: number
 ): number {
   if (lastEndMinutes !== undefined) {
-    return clampTimeSlot(
-      snapMinutes(lastEndMinutes, 15),
-      defaultDuration,
-      minStartMinutes,
-      maxEndMinutes
-    );
+    const snapped = snapMinutes(lastEndMinutes, 15);
+    return Math.min(Math.max(snapped, minStartMinutes), 23 * 60 + 45);
   }
 
   const latestTaskEnd = dayTasks.reduce((maxEnd, t) => {

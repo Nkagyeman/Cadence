@@ -225,9 +225,8 @@ export function App() {
   );
   const [activeReminders, setActiveReminders] = useState<DueReminder[]>([]);
   const [undoToast, setUndoToast] = useState<UndoToastItem | null>(null);
-  const [lastScheduledEndByDate, setLastScheduledEndByDate] = useState<
-    Record<string, number>
-  >({});
+  const [lastScheduledEndByDate, setLastScheduledEndByDate] =
+    usePersistentState<Record<string, number>>('cadence.lastEnd.v1', {});
   const [isScrolled, setIsScrolled] = useState(false);
   const dismissedKeysRef = useRef<Set<string>>(new Set());
   const undoTimerRef = useRef<number | null>(null);
@@ -1201,6 +1200,11 @@ export function App() {
       createdAt: new Date().toISOString(),
     }));
     setTasks((prev) => [...created, ...prev]);
+    for (const c of created) {
+      if (!c.isAllDay && c.scheduledDate && c.startMinutes !== null) {
+        recordChainedEnd(c.scheduledDate, c.startMinutes, c.durationMinutes, false);
+      }
+    }
     showUndoToast(
       `Applied ${created.length} blocks from ${sourceLabel}`,
       () => setTasks(prevSnapshot)
@@ -1351,6 +1355,11 @@ export function App() {
     }));
 
     setTasks((prev) => [...created, ...prev]);
+    for (const c of created) {
+      if (!c.isAllDay && c.scheduledDate && c.startMinutes !== null) {
+        recordChainedEnd(c.scheduledDate, c.startMinutes, c.durationMinutes, false);
+      }
+    }
     showUndoToast(
       `Added ${created.length} ${created.length === 1 ? 'task' : 'tasks'}`,
       () => setTasks(prevSnapshot)
@@ -1804,6 +1813,7 @@ export function App() {
                 occurrences={dayOccurrences}
                 unscheduledTasks={unscheduledTasks}
                 overdueCount={overdueItems.length}
+                lastScheduledEndMinutes={lastScheduledEndByDate[selectedDateKey] ?? null}
                 onToggleComplete={handleToggleOccurrenceComplete}
                 onOpenOccurrence={handleOpenOccurrence}
                 onMoveOccurrence={handleMoveOccurrence}

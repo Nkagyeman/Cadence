@@ -50,6 +50,16 @@ describe('Cadence App integration', () => {
     // Re-open Add modal: start time should automatically be 07:00
     fireEvent.click(screen.getByRole('button', { name: 'New task or time block' }));
     expect(screen.getByLabelText('Start Time')).toHaveValue('07:00');
+
+    // Now pick 18:00 via the wheel option (18:00-19:00) and save -> next modal opens at 19:00
+    fireEvent.change(screen.getByLabelText('Title'), {
+      target: { value: 'Evening Review' },
+    });
+    fireEvent.click(screen.getByRole('option', { name: '18:00' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Add Task' }));
+
+    fireEvent.click(screen.getByRole('button', { name: 'New task or time block' }));
+    expect(screen.getByLabelText('Start Time')).toHaveValue('19:00');
   });
 
   it('automatically displays a habit with an assigned time on the vertical timeline', () => {

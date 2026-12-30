@@ -197,7 +197,8 @@ export function TaskSheet({
   const isRecurringTarget = Boolean(initialTask?.rrule || initialTask?.seriesId);
   const titleInputRef = useRef<HTMLInputElement | null>(null);
   const wheelRef = useRef<HTMLDivElement | null>(null);
-  const suppressWheelSyncRef = useRef(false);
+  const userScrollActiveRef = useRef(false);
+  const userScrollIdleTimerRef = useRef<number | null>(null);
 
   const initialMode: ScheduleMode = initialTask?.isAllDay
     ? 'all_day'
@@ -271,19 +272,46 @@ export function TaskSheet({
   const [keyboardInset, setKeyboardInset] = useState(0);
 
   // Sync wheel scroll position on mount and when startMinutes changes externally
+  // without letting browser initial layout / scroll-snap overwrite startMinutes.
   useEffect(() => {
     const scroller = wheelRef.current;
-    if (!scroller || mode !== 'scheduled') return;
+    if (!scroller || mode !== 'scheduled' || userScrollActiveRef.current) return;
     const targetIdx = Math.max(0, Math.min(95, Math.round(startMinutes / 15)));
     const targetTop = targetIdx * WHEEL_ITEM_HEIGHT;
-    if (Math.abs(scroller.scrollTop - targetTop) > 4) {
-      suppressWheelSyncRef.current = true;
-      scroller.scrollTop = targetTop;
-      window.setTimeout(() => {
-        suppressWheelSyncRef.current = false;
-      }, 60);
-    }
+
+    let raf1 = 0;
+    let raf2 = 0;
+    raf1 = window.requestAnimationFrame(() => {
+      raf2 = window.requestAnimationFrame(() => {
+        if (wheelRef.current && !userScrollActiveRef.current) {
+          wheelRef.current.scrollTop = targetTop;
+        }
+      });
+    });
+
+    return () => {
+      window.cancelAnimationFrame(raf1);
+      window.cancelAnimationFrame(raf2);
+    };
   }, [startMinutes, mode]);
+
+  useEffect(() => {
+    return () => {
+      if (userScrollIdleTimerRef.current !== null) {
+        window.clearTimeout(userScrollIdleTimerRef.current);
+      }
+    };
+  }, []);
+
+  const markUserWheelInteraction = () => {
+    userScrollActiveRef.current = true;
+    if (userScrollIdleTimerRef.current !== null) {
+      window.clearTimeout(userScrollIdleTimerRef.current);
+    }
+    userScrollIdleTimerRef.current = window.setTimeout(() => {
+      userScrollActiveRef.current = false;
+    }, 450);
+  };
 
   // iOS Safari / standalone PWA visualViewport keyboard tracking
   useEffect(() => {
@@ -860,8 +888,13 @@ export function TaskSheet({
                     className="ts-wheel-scroller"
                     role="listbox"
                     aria-label="Select start time"
+                    onTouchStart={markUserWheelInteraction}
+                    onPointerDown={markUserWheelInteraction}
+                    onWheel={markUserWheelInteraction}
+                    onKeyDown={markUserWheelInteraction}
                     onScroll={(e) => {
-                      if (suppressWheelSyncRef.current) return;
+                      if (!userScrollActiveRef.current) return;
+                      markUserWheelInteraction();
                       const top = e.currentTarget.scrollTop;
                       const idx = Math.max(
                         0,
@@ -894,11 +927,14 @@ export function TaskSheet({
                           className="ts-wheel-item tnum"
                           style={{ opacity }}
                           onClick={() => {
+                            userScrollActiveRef.current = false;
                             setStartMinutes(m);
-                            wheelRef.current?.scrollTo({
-                              top: (m / 15) * WHEEL_ITEM_HEIGHT,
-                              behavior: 'smooth',
-                            });
+                            if (typeof wheelRef.current?.scrollTo === 'function') {
+                              wheelRef.current.scrollTo({
+                                top: (m / 15) * WHEEL_ITEM_HEIGHT,
+                                behavior: 'smooth',
+                              });
+                            }
                           }}
                         >
                           {minutesToHHMM(m)}

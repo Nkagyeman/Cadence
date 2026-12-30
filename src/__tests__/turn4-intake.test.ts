@@ -26,6 +26,30 @@ describe('Turn 4 Quick-Add Parser & Smart Suggestions', () => {
     expect(r2.durationMinutes).toBe(75);
     expect(r2.colorToken).toBe('sky');
     expect(r2.iconKey).toBe('users');
+
+    const r3 = parseQuickAdd('Lunch 12:30-2:30', opts);
+    expect(r3.cleanTitle).toBe('Lunch');
+    expect(r3.startTime).toBe(12 * 60 + 30);
+    expect(r3.endTime).toBe(14 * 60 + 30);
+    expect(r3.durationMinutes).toBe(120);
+
+    const r4 = parseQuickAdd('Study 11:00-1:30', opts);
+    expect(r4.cleanTitle).toBe('Study');
+    expect(r4.startTime).toBe(11 * 60);
+    expect(r4.endTime).toBe(13 * 60 + 30);
+    expect(r4.durationMinutes).toBe(150);
+
+    const r5 = parseQuickAdd('Meet from 6 to 7', opts);
+    expect(r5.cleanTitle).toBe('Meet');
+    expect(r5.startTime).toBe(6 * 60);
+    expect(r5.endTime).toBe(7 * 60);
+    expect(r5.durationMinutes).toBe(60);
+
+    const r6 = parseQuickAdd('Focus 12:30pm-2:30', opts);
+    expect(r6.cleanTitle).toBe('Focus');
+    expect(r6.startTime).toBe(12 * 60 + 30);
+    expect(r6.endTime).toBe(14 * 60 + 30);
+    expect(r6.durationMinutes).toBe(120);
   });
 
   it('parses 12h/24h times, compound durations, recurrence, energy, alerts, and dates', () => {
@@ -136,7 +160,7 @@ describe('Turn 4 AI Sanitizer & API Fallback', () => {
       headers: { 'Content-Type': 'application/json', 'x-cadence-client-id': 'test-user' },
       body: JSON.stringify({
         mode: 'text',
-        text: 'Write spec 10:00 1h -2\nLunch 12:30 45m +2',
+        text: 'Write spec 10:00 1h -2\nLunch 12:30-2:30 +2',
         baseDate: '2026-12-30',
         timezone: 'UTC',
       }),
@@ -144,9 +168,14 @@ describe('Turn 4 AI Sanitizer & API Fallback', () => {
 
     const res = await handleIntakePost(req);
     expect(res.status).toBe(200);
-    const json = (await res.json()) as { mode: string; drafts: Array<{ title: string }> };
+    const json = (await res.json()) as {
+      mode: string;
+      drafts: Array<{ title: string; startTime: number | null; durationMinutes: number }>;
+    };
     expect(json.mode).toBe('local_fallback');
     expect(json.drafts.map((d) => d.title)).toEqual(['Write spec', 'Lunch']);
+    expect(json.drafts[1].startTime).toBe(12 * 60 + 30);
+    expect(json.drafts[1].durationMinutes).toBe(120);
 
     const badImgReq = new Request('http://localhost/api/ai/intake', {
       method: 'POST',

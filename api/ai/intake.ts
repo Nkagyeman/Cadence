@@ -94,6 +94,7 @@ function buildSystemPrompt(body: IntakeRequestBody): string {
     `Current local date: ${body.baseDate || '2026-12-30'}.`,
     `User IANA timezone: ${body.timezone || 'UTC'}.`,
     busySummary ? `Existing busy blocks (avoid overlaps when picking times):\n${busySummary}` : '',
+    'When the user gives a time range such as "12:30-2:30" or "6-7", infer natural AM/PM end hour when omitted (e.g. 12:30 to 14:30 = 120 durationMinutes) and compute durationMinutes from the full range.',
     'Return ONLY a JSON object: {"drafts": [...]}. Each draft item supports:',
     '{ title, notes, date (YYYY-MM-DD or null), startTime ("HH:MM" 24h or null), durationMinutes (15..720 integer), isAllDay (boolean), rrule (RFC 5545 string without RRULE: prefix or null), energyLevel (-3..2 integer), colorToken ("sky"|"indigo"|"mint"|"amber"|"coral"|"lavender"), iconKey (lucide slug), notificationOffsets (integer minutes array), subtasks (string array) }.',
   ]

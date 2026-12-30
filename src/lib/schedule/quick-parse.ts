@@ -272,60 +272,82 @@ export function parseQuickAdd(
     }
   }
 
-  // 2. Time ranges (24h and 12h)
-  const range24Match = working.match(
-    /(?:^|\s)(?:at\s+|@\s*)?([01]?\d|2[0-3]):([0-5]\d)\s*[-–]\s*([01]?\d|2[0-3]):([0-5]\d)(?=\s|$|[,.])/i
-  );
-  if (range24Match) {
-    const s = Number(range24Match[1]) * 60 + Number(range24Match[2]);
-    const e = Number(range24Match[3]) * 60 + Number(range24Match[4]);
-    startTime = s;
-    endTime = e;
-    if (e > s) {
-      durationMinutes = Math.min(720, e - s);
-    }
-    matchedTokens.push({
-      kind: 'time',
-      raw: range24Match[0].trim(),
-      label: `${formatMin24(s)}–${formatMin24(e)}`,
-    });
-    working = stripSpan(working, range24Match);
-  } else {
-    const range12Match = working.match(
-      /(?:^|\s)(?:at\s+|@\s*)?(1[0-2]|[1-9])(?::([0-5]\d))?\s*(am|pm)?\s*[-–]\s*(1[0-2]|[1-9])(?::([0-5]\d))?\s*(am|pm)(?=\s|$|[,.])/i
+  // 2. Time ranges (supports 24h, 12h, mixed colons like `12:30-2:30` / `12:30-2pm` / `from 6 to 7`)
+  const rangeRegex =
+    /(?:^|\s)(?:(from|at)\s+|@\s*)?([01]?\d|2[0-3])(?::([0-5]\d))?\s*(am|pm)?\s*(?:-|–|\bto\b)\s*([01]?\d|2[0-3])(?::([0-5]\d))?\s*(am|pm)?(?=\s|$|[,.])/i;
+  const rangeMatch = working.match(rangeRegex);
+  if (rangeMatch) {
+    const leadKw = rangeMatch[1];
+    const startHourStr = rangeMatch[2];
+    const startMinStr = rangeMatch[3];
+    const startMer = rangeMatch[4]?.toLowerCase();
+    const endHourStr = rangeMatch[5];
+    const endMinStr = rangeMatch[6];
+    const endMer = rangeMatch[7]?.toLowerCase();
+
+    const looksLikeTimeRange = Boolean(
+      startMinStr ||
+        endMinStr ||
+        startMer ||
+        endMer ||
+        (leadKw && leadKw.toLowerCase() === 'from')
     );
-    if (range12Match) {
-      const endMer = range12Match[6];
-      const startMer = range12Match[3] ?? endMer;
-      let s = to24hMinutes(
-        Number(range12Match[1]),
-        Number(range12Match[2] ?? '0'),
-        startMer
-      );
-      const e = to24hMinutes(
-        Number(range12Match[4]),
-        Number(range12Match[5] ?? '0'),
-        endMer
-      );
-      if (s > e && !range12Match[3]) {
-        // e.g. 11-1pm -> 11am to 1pm
-        s = to24hMinutes(
-          Number(range12Match[1]),
-          Number(range12Match[2] ?? '0'),
-          'am'
-        );
+
+    if (looksLikeTimeRange) {
+      const startH = Number(startHourStr);
+      const startM = Number(startMinStr ?? '0');
+      const endH = Number(endHourStr);
+      const endM = Number(endMinStr ?? '0');
+
+      let s: number;
+      let e: number;
+
+      if (startMer || endMer) {
+        const effStartMer = startMer ?? endMer;
+        const effEndMer =
+          endMer ??
+          (startMer === 'pm' && endH >= 1 && endH <= 11 && endH <= startH ? 'pm' : startMer);
+        s = to24hMinutes(startH, startM, effStartMer);
+        e = to24hMinutes(endH, endM, effEndMer);
+        if (s > e && !startMer && endMer) {
+          // e.g. `11-1pm` -> 11am to 1pm
+          s = to24hMinutes(startH, startM, 'am');
+        }
+        if (e <= s && endH >= 1 && endH <= 11 && !endMer) {
+          const pmEnd = to24hMinutes(endH, endM, 'pm');
+          if (pmEnd > s) e = pmEnd;
+        }
+      } else {
+        s = startH * 60 + startM;
+        e = endH * 60 + endM;
+        // Ambiguous 12-hour-like end such as `12:30-2:30` or `11:00-1:30` -> infer PM
+        if (
+          e <= s &&
+          endH >= 1 &&
+          endH <= 11 &&
+          !endHourStr.startsWith('0') &&
+          e + 12 * 60 > s &&
+          e + 12 * 60 - s <= 12 * 60
+        ) {
+          e += 12 * 60;
+        }
       }
+
       startTime = s;
-      endTime = e;
+      endTime = e >= 1440 ? e % 1440 : e;
       if (e > s) {
         durationMinutes = Math.min(720, e - s);
+      } else if (24 * 60 - s + e <= 12 * 60) {
+        // Overnight block like `23:00-01:00`
+        durationMinutes = Math.min(720, 24 * 60 - s + e);
       }
+
       matchedTokens.push({
         kind: 'time',
-        raw: range12Match[0].trim(),
-        label: `${formatMin24(s)}–${formatMin24(e)}`,
+        raw: rangeMatch[0].trim(),
+        label: `${formatMin24(startTime)}–${formatMin24(endTime)}`,
       });
-      working = stripSpan(working, range12Match);
+      working = stripSpan(working, rangeMatch);
     }
   }
 

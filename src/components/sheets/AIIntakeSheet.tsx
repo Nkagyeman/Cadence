@@ -1,6 +1,7 @@
 import {
   Camera,
   Check,
+  ChevronDown,
   Image as ImageIcon,
   Mic,
   MicOff,
@@ -10,7 +11,7 @@ import {
   X,
   Zap,
 } from 'lucide-react';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { createElement, useEffect, useMemo, useRef, useState } from 'react';
 import { sanitizeAiDrafts, type SanitizedIntakeDraft } from '../../lib/ai/sanitize';
 import {
   COLOR_TOKEN_STYLES,
@@ -20,7 +21,13 @@ import {
   parseIntakeLines,
   type ExpandedOccurrence,
 } from '../../lib/schedule';
-import { formatDuration, fromTimeInputValue, snapMinutes, toTimeInputValue } from '../../utils/date';
+import {
+  formatDuration,
+  fromTimeInputValue,
+  parseDateKey,
+  snapMinutes,
+  toTimeInputValue,
+} from '../../utils/date';
 
 interface AIIntakeSheetProps {
   isOpen: boolean;
@@ -48,6 +55,21 @@ interface EditableDraft extends SanitizedIntakeDraft {
   localId: string;
   selected: boolean;
 }
+
+const QUICK_SAMPLE_CHIPS = [
+  'Lunch 12:30-2:30',
+  'Gym tomorrow 7am 1h +2',
+  'Daily standup 9:00 15m',
+];
+
+const DURATION_PILLS: Array<{ value: number; label: string }> = [
+  { value: 15, label: '15' },
+  { value: 30, label: '30m' },
+  { value: 45, label: '45' },
+  { value: 60, label: '1h' },
+  { value: 90, label: '1.5h' },
+  { value: 120, label: '2h' },
+];
 
 async function compressImageToJpegDataUrl(
   file: File
@@ -83,6 +105,19 @@ async function compressImageToJpegDataUrl(
   }
 }
 
+function formatShortDate(dateKey: string, selectedDateKey: string): string {
+  if (dateKey === selectedDateKey) return 'Today';
+  try {
+    return parseDateKey(dateKey).toLocaleDateString('en-GB', {
+      weekday: 'short',
+      day: 'numeric',
+      month: 'short',
+    });
+  } catch {
+    return dateKey;
+  }
+}
+
 export function AIIntakeSheet({
   isOpen,
   selectedDateKey,
@@ -104,6 +139,8 @@ export function AIIntakeSheet({
   const [loading, setLoading] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   const [drafts, setDrafts] = useState<EditableDraft[]>([]);
+  const [expandedDraftId, setExpandedDraftId] = useState<string | null>(null);
+  const [keyboardInset, setKeyboardInset] = useState(0);
 
   const recognitionRef = useRef<SpeechRecognitionInstance | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
@@ -128,6 +165,21 @@ export function AIIntakeSheet({
   useEffect(() => {
     return () => {
       recognitionRef.current?.stop();
+    };
+  }, []);
+
+  useEffect(() => {
+    const vv = typeof window !== 'undefined' ? window.visualViewport : null;
+    if (!vv) return;
+    const sync = () => {
+      setKeyboardInset(Math.max(0, window.innerHeight - vv.height - vv.offsetTop));
+    };
+    sync();
+    vv.addEventListener('resize', sync);
+    vv.addEventListener('scroll', sync);
+    return () => {
+      vv.removeEventListener('resize', sync);
+      vv.removeEventListener('scroll', sync);
     };
   }, []);
 
@@ -248,7 +300,6 @@ export function AIIntakeSheet({
       );
       if (data.notice) setNotice(data.notice);
     } catch {
-      // Graceful offline / local Vite preview fallback
       if (mode === 'image') {
         setDrafts([]);
         setNotice(
@@ -301,6 +352,11 @@ export function AIIntakeSheet({
         ? Boolean(voiceTranscript.trim())
         : Boolean(textInput.trim());
 
+  const activeHeroColor =
+    drafts.length > 0
+      ? COLOR_TOKEN_STYLES[drafts[0].colorToken].solid
+      : '#38A3E0';
+
   return (
     <div
       className="sheet-backdrop"
@@ -311,101 +367,141 @@ export function AIIntakeSheet({
         if (e.target === e.currentTarget) onClose();
       }}
     >
-      <div className="sheet-panel sheet-panel-sticky" style={{ maxWidth: 560 }}>
-        <div className="sheet-grab-handle" aria-hidden="true" />
+      <div
+        className="sheet-panel ts-sheet-panel"
+        style={{
+          maxHeight:
+            keyboardInset > 0 ? `calc(100dvh - ${keyboardInset + 16}px)` : undefined,
+        }}
+      >
+        {/* Full-Bleed Sky Blue Hero Header matching TaskSheet */}
+        <div
+          className="ts-hero-band"
+          style={{ backgroundColor: activeHeroColor }}
+        >
+          <div className="ts-hero-top-bar">
+            <button
+              type="button"
+              className="ts-hero-icon-btn"
+              onClick={onClose}
+              aria-label="Close AI Intake"
+            >
+              <X size={18} strokeWidth={2} />
+            </button>
 
-        <div className="sheet-header">
-          <div style={{ display: 'inline-flex', alignItems: 'center', gap: 7 }}>
-            <Sparkles size={17} strokeWidth={1.75} style={{ color: 'var(--sky-primary)' }} />
-            <h2 className="sheet-title">AI Intake</h2>
+            <div className="ai-hero-mode-pills" role="tablist" aria-label="Intake input mode">
+              <button
+                type="button"
+                role="tab"
+                aria-selected={mode === 'text'}
+                className={`ai-hero-mode-btn ${mode === 'text' ? 'active' : ''}`}
+                onClick={() => setMode('text')}
+              >
+                <Type size={12} strokeWidth={1.85} />
+                <span>Text</span>
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={mode === 'voice'}
+                className={`ai-hero-mode-btn ${mode === 'voice' ? 'active' : ''}`}
+                onClick={() => setMode('voice')}
+              >
+                <Mic size={12} strokeWidth={1.85} />
+                <span>Voice</span>
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={mode === 'image'}
+                className={`ai-hero-mode-btn ${mode === 'image' ? 'active' : ''}`}
+                onClick={() => setMode('image')}
+              >
+                <ImageIcon size={12} strokeWidth={1.85} />
+                <span>Image</span>
+              </button>
+            </div>
           </div>
-          <button
-            type="button"
-            className="header-icon-btn"
-            onClick={onClose}
-            aria-label="Close AI Intake"
-          >
-            <X size={18} strokeWidth={1.75} />
-          </button>
+
+          <div className="ts-hero-main">
+            <div className="ts-hero-avatar" aria-hidden="true">
+              {mode === 'voice' ? (
+                <Mic size={24} strokeWidth={1.75} />
+              ) : mode === 'image' ? (
+                <Camera size={24} strokeWidth={1.75} />
+              ) : (
+                <Sparkles size={24} strokeWidth={1.75} />
+              )}
+            </div>
+
+            <div className="ts-hero-title-col">
+              <div className="ts-hero-time-meta tnum">
+                {drafts.length > 0
+                  ? `${selectedDrafts.length} of ${drafts.length} blocks ready`
+                  : 'Type, speak, or snap a schedule'}
+              </div>
+              <div className="ai-hero-heading">
+                {drafts.length > 0 ? 'Review Drafts' : 'AI Intake'}
+              </div>
+            </div>
+          </div>
         </div>
 
-        <div className="sheet-scroll-body">
-          {/* 3 Input Modes */}
-          <div className="segmented" role="tablist" aria-label="Intake input mode">
-            <button
-              type="button"
-              role="tab"
-              aria-selected={mode === 'text'}
-              className={`seg-btn ${mode === 'text' ? 'active' : ''}`}
-              onClick={() => setMode('text')}
-            >
-              <Type size={13} strokeWidth={1.75} style={{ marginRight: 4, verticalAlign: 'middle' }} />
-              Text
-            </button>
-            <button
-              type="button"
-              role="tab"
-              aria-selected={mode === 'voice'}
-              className={`seg-btn ${mode === 'voice' ? 'active' : ''}`}
-              onClick={() => setMode('voice')}
-            >
-              <Mic size={13} strokeWidth={1.75} style={{ marginRight: 4, verticalAlign: 'middle' }} />
-              Voice
-            </button>
-            <button
-              type="button"
-              role="tab"
-              aria-selected={mode === 'image'}
-              className={`seg-btn ${mode === 'image' ? 'active' : ''}`}
-              onClick={() => setMode('image')}
-            >
-              <ImageIcon size={13} strokeWidth={1.75} style={{ marginRight: 4, verticalAlign: 'middle' }} />
-              Image
-            </button>
-          </div>
-
+        {/* Phone-First Scrollable Body */}
+        <div className="ts-body">
           {mode === 'text' && (
-            <div className="field-group">
+            <div className="ai-input-well">
               <textarea
-                className="text-input"
-                rows={4}
-                placeholder={'Paste a brain dump or list:\n- German study 18:00 45m -2\n- Gym tomorrow 07:30 1h +2\n- Pay electric bill'}
+                className="ai-brain-textarea"
+                rows={drafts.length > 0 ? 2 : 4}
+                placeholder={'Drop plans in plain words:\nLunch 12:30-2:30\nGym tomorrow 7am 1h +2'}
                 value={textInput}
                 onChange={(e) => setTextInput(e.target.value)}
                 aria-label="Brain dump text"
               />
+              {drafts.length === 0 && (
+                <div className="ai-sample-chips">
+                  {QUICK_SAMPLE_CHIPS.map((sample) => (
+                    <button
+                      key={sample}
+                      type="button"
+                      className="ai-sample-chip"
+                      onClick={() =>
+                        setTextInput((prev) => (prev.trim() ? `${prev.trim()}\n${sample}` : sample))
+                      }
+                    >
+                      + {sample}
+                    </button>
+                  ))}
+                </div>
+              )}
             </div>
           )}
 
           {mode === 'voice' && (
-            <div className="composer-well">
-              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10 }}>
-                <button
-                  type="button"
-                  className={isRecording ? 'sky-btn' : 'subtle-pill-btn'}
-                  disabled={!speechSupported}
-                  onClick={toggleVoiceRecording}
-                >
-                  {isRecording ? (
-                    <>
-                      <MicOff size={14} strokeWidth={1.75} />
-                      <span className="tnum">Stop ({recordSeconds}s)</span>
-                    </>
-                  ) : (
-                    <>
-                      <Mic size={14} strokeWidth={1.75} />
-                      <span>Start dictation</span>
-                    </>
-                  )}
-                </button>
-                {!speechSupported && (
-                  <span style={{ fontSize: 12, color: 'var(--ink-secondary)' }}>
-                    Voice dictation unavailable in this browser — type below.
-                  </span>
+            <div className="ai-input-well" style={{ alignItems: 'center' }}>
+              <button
+                type="button"
+                className={`ai-mic-circle ${isRecording ? 'recording' : ''}`}
+                disabled={!speechSupported}
+                onClick={toggleVoiceRecording}
+                aria-label={isRecording ? 'Stop dictation' : 'Start dictation'}
+              >
+                {isRecording ? (
+                  <MicOff size={24} strokeWidth={1.85} />
+                ) : (
+                  <Mic size={24} strokeWidth={1.85} />
                 )}
-              </div>
+              </button>
+              <span className="tnum" style={{ fontSize: 12.5, color: 'var(--ink-secondary)', fontWeight: 600 }}>
+                {isRecording
+                  ? `Listening… ${recordSeconds}s (tap to stop)`
+                  : speechSupported
+                    ? 'Tap microphone to dictate tasks'
+                    : 'Voice unavailable here — type below'}
+              </span>
               <textarea
-                className="text-input"
+                className="ai-brain-textarea"
                 rows={3}
                 placeholder="Your spoken transcript appears here for review..."
                 value={voiceTranscript}
@@ -416,7 +512,7 @@ export function AIIntakeSheet({
           )}
 
           {mode === 'image' && (
-            <div className="composer-well">
+            <div className="ai-input-well">
               <input
                 ref={fileInputRef}
                 type="file"
@@ -431,30 +527,29 @@ export function AIIntakeSheet({
               {!imagePreview ? (
                 <button
                   type="button"
-                  className="ghost-btn"
-                  style={{ width: '100%', minHeight: 54, borderStyle: 'dashed' }}
+                  className="ai-image-drop"
                   onClick={() => fileInputRef.current?.click()}
                 >
-                  <Camera size={16} strokeWidth={1.75} />
+                  <Camera size={22} strokeWidth={1.75} style={{ color: 'var(--sky-primary)' }} />
                   <span>Choose screenshot or take photo</span>
                 </button>
               ) : (
-                <div style={{ position: 'relative' }}>
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
                   <img
                     src={imagePreview}
                     alt="Uploaded schedule preview"
                     style={{
                       width: '100%',
-                      maxHeight: 190,
+                      maxHeight: 180,
                       objectFit: 'contain',
-                      borderRadius: 10,
+                      borderRadius: 12,
                       background: '#FFFFFF',
                     }}
                   />
                   <button
                     type="button"
-                    className="ghost-btn"
-                    style={{ marginTop: 8 }}
+                    className="subtle-pill-btn"
+                    style={{ alignSelf: 'flex-start' }}
                     onClick={() => setImagePreview(null)}
                   >
                     Remove image
@@ -467,76 +562,50 @@ export function AIIntakeSheet({
             </div>
           )}
 
-          <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
-            <button
-              type="button"
-              className="sky-btn"
-              disabled={!canExtract || loading}
-              onClick={handleExtract}
-            >
-              <Sparkles size={14} strokeWidth={1.75} />
-              <span>{loading ? 'Extracting...' : 'Preview Tasks'}</span>
-            </button>
-          </div>
-
           {notice && (
-            <div className="quiet-well" style={{ fontSize: 12.5, color: 'var(--ink-secondary)' }}>
-              {notice}
-            </div>
+            <div className="ai-notice-pill">{notice}</div>
           )}
 
-          {/* Mandatory Preview-Before-Save Editable List */}
+          {/* Extracted Draft Cards in Clean Structured Capsule Style */}
           {drafts.length > 0 && (
-            <div className="field-group">
-              <div className="section-heading" style={{ marginBottom: 4 }}>
-                <span>Preview ({selectedDrafts.length} selected)</span>
-                <span>Edit inline before adding</span>
-              </div>
+            <div className="ai-draft-list">
+              {drafts.map((draft) => {
+                const style = COLOR_TOKEN_STYLES[draft.colorToken];
+                const isExpanded = expandedDraftId === draft.localId;
+                const overlaps = doesDraftOverlap(draft);
+                const endMin =
+                  draft.startTime !== null
+                    ? (draft.startTime + draft.durationMinutes) % 1440
+                    : null;
 
-              <div className="flat-list">
-                {drafts.map((draft) => {
-                  const style = COLOR_TOKEN_STYLES[draft.colorToken];
-                  const Icon = getIconComponent(draft.iconKey);
-                  const overlaps = doesDraftOverlap(draft);
+                const scheduleSummary = draft.isAllDay
+                  ? `${formatShortDate(draft.date ?? selectedDateKey, selectedDateKey)} · All-Day`
+                  : draft.startTime !== null && endMin !== null
+                    ? `${formatShortDate(draft.date ?? selectedDateKey, selectedDateKey)} · ${minutesToHHMM(draft.startTime)}–${minutesToHHMM(endMin)} (${formatDuration(draft.durationMinutes)})`
+                    : `Inbox · ${formatDuration(draft.durationMinutes)}`;
 
-                  return (
-                    <div key={draft.localId} className="ai-draft-row">
-                      <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-                        <button
-                          type="button"
-                          className={`check-ring ${draft.selected ? 'checked' : ''}`}
-                          style={{ width: 20, height: 20, minWidth: 20 }}
-                          aria-label={`Select draft ${draft.title}`}
-                          onClick={() =>
-                            setDrafts((prev) =>
-                              prev.map((x) =>
-                                x.localId === draft.localId
-                                  ? { ...x, selected: !x.selected }
-                                  : x
-                              )
-                            )
-                          }
-                        >
-                          {draft.selected && <Check size={11} strokeWidth={2.25} />}
-                        </button>
+                return (
+                  <div
+                    key={draft.localId}
+                    className={`ai-draft-card ${draft.selected ? 'selected' : 'muted'}`}
+                  >
+                    <div className="ai-draft-top">
+                      <span
+                        className="ai-draft-icon"
+                        style={{
+                          backgroundColor: style.solid,
+                          color: '#FFFFFF',
+                        }}
+                      >
+                        {createElement(getIconComponent(draft.iconKey), {
+                          size: 16,
+                          strokeWidth: 1.85,
+                        })}
+                      </span>
 
-                        <span
-                          className="allday-circle-btn"
-                          style={{
-                            width: 30,
-                            height: 30,
-                            backgroundColor: style.wash,
-                            color: style.deep,
-                            cursor: 'default',
-                            flexShrink: 0,
-                          }}
-                        >
-                          <Icon size={14} strokeWidth={1.75} />
-                        </span>
-
+                      <div className="ai-draft-content">
                         <input
-                          className="text-input"
-                          style={{ minHeight: 36, flex: 1 }}
+                          className="ai-draft-title-input"
                           value={draft.title}
                           onChange={(e) =>
                             setDrafts((prev) =>
@@ -549,131 +618,204 @@ export function AIIntakeSheet({
                           }
                           aria-label="Draft title"
                         />
-                      </div>
 
-                      <div className="ai-draft-controls tnum">
-                        <input
-                          type="date"
-                          className="text-input tnum"
-                          style={{ width: 132, minHeight: 32, padding: '4px 8px' }}
-                          value={draft.date ?? selectedDateKey}
-                          onChange={(e) =>
-                            setDrafts((prev) =>
-                              prev.map((x) =>
-                                x.localId === draft.localId
-                                  ? { ...x, date: e.target.value || null }
-                                  : x
-                              )
+                        <button
+                          type="button"
+                          className="ai-draft-meta-btn tnum"
+                          onClick={() =>
+                            setExpandedDraftId((curr) =>
+                              curr === draft.localId ? null : draft.localId
                             )
                           }
-                          aria-label="Draft date"
-                        />
-                        {!draft.isAllDay && (
+                        >
+                          <span>{scheduleSummary}</span>
+                          <ChevronDown
+                            size={13}
+                            strokeWidth={1.75}
+                            style={{
+                              transform: isExpanded ? 'rotate(180deg)' : 'none',
+                              transition: 'transform 150ms ease-out',
+                            }}
+                          />
+                        </button>
+
+                        {(draft.rrule || draft.energyLevel !== 0 || overlaps) && (
+                          <div className="ai-draft-badges tnum">
+                            {draft.rrule && (
+                              <span className="parsed-token-pill">
+                                <Repeat2 size={11} strokeWidth={1.75} style={{ marginRight: 3 }} />
+                                {describeRRule(draft.rrule)}
+                              </span>
+                            )}
+                            {draft.energyLevel !== 0 && (
+                              <span className="parsed-token-pill">
+                                <Zap size={11} strokeWidth={1.75} style={{ marginRight: 2 }} />
+                                {draft.energyLevel > 0 ? `+${draft.energyLevel}` : draft.energyLevel}
+                              </span>
+                            )}
+                            {overlaps && (
+                              <span className="ai-overlap-tag">Overlap</span>
+                            )}
+                          </div>
+                        )}
+                      </div>
+
+                      <button
+                        type="button"
+                        className="vtl-check-hitbox"
+                        aria-label={`Select draft ${draft.title}`}
+                        onClick={() =>
+                          setDrafts((prev) =>
+                            prev.map((x) =>
+                              x.localId === draft.localId
+                                ? { ...x, selected: !x.selected }
+                                : x
+                            )
+                          )
+                        }
+                      >
+                        <span
+                          className={`check-ring ${draft.selected ? 'checked' : ''}`}
+                          style={{
+                            borderColor: style.solid,
+                            backgroundColor: draft.selected ? style.solid : 'transparent',
+                          }}
+                        >
+                          {draft.selected && <Check size={12} strokeWidth={2.25} />}
+                        </span>
+                      </button>
+                    </div>
+
+                    {isExpanded && (
+                      <div className="ai-draft-editor">
+                        <div className="ts-date-quick-row">
                           <input
-                            type="time"
-                            step={900}
+                            type="date"
                             className="text-input tnum"
-                            style={{ width: 108, minHeight: 32, padding: '4px 8px' }}
-                            value={draft.startTime !== null ? toTimeInputValue(draft.startTime) : ''}
-                            onChange={(e) => {
-                              const parsed = fromTimeInputValue(e.target.value);
+                            style={{ flex: 1, minHeight: 38, padding: '6px 10px' }}
+                            value={draft.date ?? selectedDateKey}
+                            onChange={(e) =>
                               setDrafts((prev) =>
                                 prev.map((x) =>
                                   x.localId === draft.localId
-                                    ? {
-                                        ...x,
-                                        startTime:
-                                          parsed !== null ? snapMinutes(parsed, 15) : null,
-                                      }
+                                    ? { ...x, date: e.target.value || null }
                                     : x
                                 )
-                              );
-                            }}
-                            aria-label="Draft start time"
-                          />
-                        )}
-                        <select
-                          className="text-input tnum"
-                          style={{ width: 88, minHeight: 32, padding: '4px 8px' }}
-                          value={draft.durationMinutes}
-                          onChange={(e) =>
-                            setDrafts((prev) =>
-                              prev.map((x) =>
-                                x.localId === draft.localId
-                                  ? { ...x, durationMinutes: Number(e.target.value) }
-                                  : x
                               )
-                            )
-                          }
-                          aria-label="Draft duration"
-                        >
-                          {[15, 30, 45, 60, 90, 120].map((d) => (
-                            <option key={d} value={d}>
-                              {formatDuration(d)}
-                            </option>
-                          ))}
-                        </select>
-
-                        {draft.rrule && (
-                          <span className="parsed-token-pill">
-                            <Repeat2 size={11} strokeWidth={1.75} style={{ marginRight: 3 }} />
-                            {describeRRule(draft.rrule)}
-                          </span>
-                        )}
-
-                        {draft.energyLevel !== 0 && (
-                          <span className="parsed-token-pill tnum">
-                            <Zap size={11} strokeWidth={1.75} style={{ marginRight: 2 }} />
-                            {draft.energyLevel > 0 ? `+${draft.energyLevel}` : draft.energyLevel}
-                          </span>
-                        )}
-
-                        {overlaps && (
-                          <span
-                            style={{
-                              display: 'inline-flex',
-                              alignItems: 'center',
-                              gap: 4,
-                              fontSize: 11.5,
-                              fontWeight: 600,
-                              color: '#D6952A',
-                            }}
-                          >
-                            <span
-                              style={{
-                                width: 6,
-                                height: 6,
-                                borderRadius: '50%',
-                                background: '#D6952A',
+                            }
+                            aria-label="Draft date"
+                          />
+                          {!draft.isAllDay && (
+                            <input
+                              type="time"
+                              step={900}
+                              className="text-input tnum"
+                              style={{ flex: 1, minHeight: 38, padding: '6px 10px' }}
+                              value={
+                                draft.startTime !== null
+                                  ? toTimeInputValue(draft.startTime)
+                                  : ''
+                              }
+                              onChange={(e) => {
+                                const parsed = fromTimeInputValue(e.target.value);
+                                setDrafts((prev) =>
+                                  prev.map((x) =>
+                                    x.localId === draft.localId
+                                      ? {
+                                          ...x,
+                                          startTime:
+                                            parsed !== null
+                                              ? snapMinutes(parsed, 15)
+                                              : null,
+                                        }
+                                      : x
+                                  )
+                                );
                               }}
+                              aria-label="Draft start time"
                             />
-                            Overlap
-                          </span>
-                        )}
+                          )}
+                        </div>
+
+                        <div className="ts-duration-track">
+                          {DURATION_PILLS.map((opt) => {
+                            const active = draft.durationMinutes === opt.value;
+                            return (
+                              <button
+                                key={opt.value}
+                                type="button"
+                                className={`ts-duration-pill tnum ${active ? 'active' : ''}`}
+                                style={
+                                  active ? { backgroundColor: style.solid } : undefined
+                                }
+                                onClick={() =>
+                                  setDrafts((prev) =>
+                                    prev.map((x) =>
+                                      x.localId === draft.localId
+                                        ? { ...x, durationMinutes: opt.value }
+                                        : x
+                                    )
+                                  )
+                                }
+                              >
+                                {opt.label}
+                              </button>
+                            );
+                          })}
+                        </div>
                       </div>
-                    </div>
-                  );
-                })}
-              </div>
+                    )}
+                  </div>
+                );
+              })}
             </div>
           )}
         </div>
 
-        <div className="sheet-sticky-footer">
-          <button type="button" className="ghost-btn" onClick={onClose}>
-            Cancel
-          </button>
-          <button
-            type="button"
-            className="sky-btn"
-            disabled={selectedDrafts.length === 0}
-            onClick={() => {
-              onSaveDrafts(selectedDrafts);
-              onClose();
-            }}
-          >
-            Add {selectedDrafts.length} {selectedDrafts.length === 1 ? 'task' : 'tasks'}
-          </button>
+        {/* Full-Width Primary Pill Footer */}
+        <div className="ts-footer" style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+          {drafts.length > 0 && canExtract && (
+            <button
+              type="button"
+              className="settings-text-btn"
+              style={{ alignSelf: 'center', fontSize: 13 }}
+              disabled={loading}
+              onClick={handleExtract}
+            >
+              {loading ? 'Refreshing...' : 'Re-extract from input'}
+            </button>
+          )}
+
+          {drafts.length === 0 ? (
+            <button
+              type="button"
+              className="ts-submit-pill"
+              style={{
+                backgroundColor: activeHeroColor,
+                opacity: !canExtract || loading ? 0.55 : 1,
+              }}
+              disabled={!canExtract || loading}
+              onClick={handleExtract}
+            >
+              {loading ? 'Extracting...' : 'Preview Tasks'}
+            </button>
+          ) : (
+            <button
+              type="button"
+              className="ts-submit-pill"
+              style={{
+                backgroundColor: activeHeroColor,
+                opacity: selectedDrafts.length === 0 ? 0.55 : 1,
+              }}
+              disabled={selectedDrafts.length === 0}
+              onClick={() => {
+                onSaveDrafts(selectedDrafts);
+                onClose();
+              }}
+            >
+              Add {selectedDrafts.length} {selectedDrafts.length === 1 ? 'Task' : 'Tasks'}
+            </button>
+          )}
         </div>
       </div>
     </div>

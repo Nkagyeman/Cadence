@@ -1,0 +1,344 @@
+import { Temporal } from 'temporal-polyfill';
+import type { Habit, Task } from '../../types';
+import { minutesFromDayStart, minutesToPx } from './timeline-math';
+import type {
+  CategoryColorToken,
+  EnergyLevel,
+  ExpandedOccurrence,
+  PositionedBlock,
+  ScheduledItem,
+} from './types';
+import { categoryToColorToken } from './visuals';
+
+export const PIXELS_PER_MINUTE = 1.5; // 90px/hr
+export const MIN_VISUAL_SLOT_HEIGHT = 52; // >= 44px touch ergonomics for short items
+
+export interface ActiveBlockProgress {
+  isActive: boolean;
+  elapsedRatio: number;
+  remainingMinutes: number;
+}
+
+/**
+ * Computes elapsed ratio (0..1) and remaining minutes for a block at `nowMs`.
+ */
+export function computeActiveBlockProgress(
+  startMs: number,
+  endMs: number,
+  nowMs: number
+): ActiveBlockProgress {
+  if (endMs <= startMs || nowMs < startMs || nowMs >= endMs) {
+    return {
+      isActive: false,
+      elapsedRatio: nowMs >= endMs ? 1 : 0,
+      remainingMinutes: 0,
+    };
+  }
+  const total = endMs - startMs;
+  const elapsed = nowMs - startMs;
+  return {
+    isActive: true,
+    elapsedRatio: Math.min(1, Math.max(0, elapsed / total)),
+    remainingMinutes: Math.max(1, Math.ceil((endMs - nowMs) / 60000)),
+  };
+}
+
+export interface VisualSlotInput {
+  id: string;
+  startMs: number;
+  endMs: number;
+  columnIndex: number;
+  columnCount: number;
+}
+
+export interface VisualSlotLayout {
+  id: string;
+  proportionalTop: number;
+  visualTop: number;
+  visualHeight: number;
+  capsuleHeight: number;
+  columnIndex: number;
+  columnCount: number;
+}
+
+/**
+ * Computes proportional vertical slots while honoring a minimum visual row height
+ * and applying a micro-stack nudge if two consecutive blocks in the same column
+ * would visually collide because of the minimum height.
+ */
+export function computeVisualBlockSlots(
+  blocks: VisualSlotInput[],
+  dayStartMs: number,
+  pxPerMinute = PIXELS_PER_MINUTE,
+  minVisualHeight = MIN_VISUAL_SLOT_HEIGHT
+): VisualSlotLayout[] {
+  const pxPerHour = pxPerMinute * 60;
+  const sorted = blocks
+    .slice()
+    .sort((a, b) => a.startMs - b.startMs || a.endMs - b.endMs);
+
+  const lastBottomByCol = new Map<number, number>();
+
+  return sorted.map((block) => {
+    const startMin = Math.max(0, (block.startMs - dayStartMs) / 60000);
+    const durationMin = Math.max(1, (block.endMs - block.startMs) / 60000);
+    const proportionalTop = minutesToPx(startMin, pxPerHour);
+    const proportionalHeight = Math.max(24, minutesToPx(durationMin, pxPerHour) - 2);
+    const visualHeight = Math.max(minVisualHeight, proportionalHeight);
+
+    const prevBottom = lastBottomByCol.get(block.columnIndex) ?? -Infinity;
+    const visualTop = Math.max(proportionalTop, prevBottom + 3);
+    lastBottomByCol.set(block.columnIndex, visualTop + visualHeight);
+
+    // Clear column tracker when blocks split back to single column
+    if (block.columnCount === 1) {
+      for (const key of lastBottomByCol.keys()) {
+        if (key !== block.columnIndex) {
+          lastBottomByCol.set(key, visualTop + visualHeight);
+        }
+      }
+    }
+
+    return {
+      id: block.id,
+      proportionalTop,
+      visualTop,
+      visualHeight,
+      capsuleHeight: Math.max(36, Math.min(visualHeight, proportionalHeight < 36 ? 40 : visualHeight)),
+      columnIndex: block.columnIndex,
+      columnCount: block.columnCount,
+    };
+  });
+}
+
+/**
+ * Caps a free-time gap's default suggested duration cleanly (15m..maxDefault).
+ */
+export function capGapDefaultDuration(
+  gapDurationMinutes: number,
+  maxDefault = 60
+): number {
+  const capped = Math.min(gapDurationMinutes, maxDefault);
+  const snapped = Math.floor(capped / 15) * 15;
+  return Math.max(15, snapped);
+}
+
+/**
+ * Formats a concise editorial duration label ("1 hr", "45m", "1 hr 30m").
+ */
+export function formatDurationEditorial(minutes: number): string {
+  const safe = Math.max(1, Math.round(minutes));
+  if (safe < 60) return `${safe}m`;
+  const hrs = Math.floor(safe / 60);
+  const rem = safe % 60;
+  return rem === 0 ? `${hrs} hr` : `${hrs} hr ${rem}m`;
+}
+
+/**
+ * Formats 24h HH:mm in the given IANA timezone.
+ */
+export function formatClock24FromInstant(
+  instantIso: string,
+  timezone: string
+): string {
+  try {
+    const zdt = Temporal.Instant.from(instantIso).toZonedDateTimeISO(timezone);
+    return `${String(zdt.hour).padStart(2, '0')}:${String(zdt.minute).padStart(2, '0')}`;
+  } catch {
+    return '00:00';
+  }
+}
+
+export function formatTimeRange24(
+  startAtIso: string,
+  endAtIso: string,
+  timezone: string
+): string {
+  return `${formatClock24FromInstant(startAtIso, timezone)}–${formatClock24FromInstant(endAtIso, timezone)}`;
+}
+
+export function minutesToHHMM(minutes: number): string {
+  const norm = ((Math.round(minutes) % 1440) + 1440) % 1440;
+  const hh = String(Math.floor(norm / 60)).padStart(2, '0');
+  const mm = String(norm % 60).padStart(2, '0');
+  return `${hh}:${mm}`;
+}
+
+/**
+ * Builds a single-occurrence exception payload when dragging, resizing,
+ * completing, or deleting a recurring item.
+ */
+export function buildRecurringExceptionPayload(params: {
+  sourceTask: Task;
+  occurrenceKey: string;
+  targetDateKey: string;
+  patch: Partial<Task>;
+}): Omit<Task, 'id'> {
+  const { sourceTask, occurrenceKey, targetDateKey, patch } = params;
+  const nextStartMinutes =
+    patch.startMinutes !== undefined
+      ? patch.startMinutes
+      : sourceTask.startMinutes;
+  const dtstartLocal =
+    nextStartMinutes !== null
+      ? `${targetDateKey}T${minutesToHHMM(nextStartMinutes)}:00`
+      : sourceTask.dtstartLocal ?? null;
+
+  return {
+    ...sourceTask,
+    ...patch,
+    rrule: null,
+    seriesId: sourceTask.id,
+    occurrenceKey,
+    isException: true,
+    scheduledDate: targetDateKey,
+    dtstartLocal,
+  };
+}
+
+/**
+ * Converts local Task and Habit state into Turn 2 ScheduledItem records
+ * ready for `expandOccurrences` and `calculateDailyEnergy`.
+ */
+export function toScheduledItemsFromState(
+  tasks: Task[],
+  habits: Habit[],
+  fallbackTimezone = 'UTC'
+): ScheduledItem[] {
+  const items: ScheduledItem[] = [];
+
+  for (const task of tasks) {
+    if (task.startMinutes === null && !task.isAllDay && !task.rrule && !task.isException) {
+      continue;
+    }
+
+    const tz = task.timezone || fallbackTimezone || 'UTC';
+    const dtstartLocal =
+      task.dtstartLocal ??
+      (task.scheduledDate && task.startMinutes !== null
+        ? `${task.scheduledDate}T${minutesToHHMM(task.startMinutes)}:00`
+        : task.scheduledDate && task.isAllDay
+          ? `${task.scheduledDate}T00:00:00`
+          : null);
+
+    if (!dtstartLocal && !task.isException) continue;
+
+    const colorToken: CategoryColorToken =
+      task.colorToken ?? categoryToColorToken(task.category);
+    const energyLevel: EnergyLevel = task.energyLevel ?? 0;
+
+    items.push({
+      id: task.id,
+      title: task.title,
+      notes: task.notes ?? null,
+      completed: task.completed,
+      completedAt: task.completedAt ?? null,
+      dtstartLocal,
+      timezone: tz,
+      durationMinutes: task.durationMinutes,
+      rrule: task.rrule ?? null,
+      seriesId: task.seriesId ?? null,
+      occurrenceKey: task.occurrenceKey ?? null,
+      isException: Boolean(task.isException),
+      isCancelled: Boolean(task.isCancelled),
+      isAllDay: Boolean(task.isAllDay),
+      energyLevel,
+      energyPointsOverride: task.energyPointsOverride ?? null,
+      iconKey: task.iconKey ?? null,
+      colorToken,
+      notificationOffsets:
+        task.notificationOffsets ??
+        (task.reminderMinutesBefore !== null ? [task.reminderMinutesBefore] : []),
+      subtasks: task.subtasks ?? [],
+    });
+  }
+
+  for (const habit of habits) {
+    if (habit.targetTimeMinutes === null) continue;
+    const tz = habit.timezone || fallbackTimezone || 'UTC';
+    let anchorDate = '2026-01-01';
+    try {
+      anchorDate = Temporal.Instant.from(habit.createdAt)
+        .toZonedDateTimeISO(tz)
+        .toPlainDate()
+        .subtract({ days: 1 })
+        .toString();
+    } catch {
+      anchorDate = habit.createdAt.slice(0, 10) || '2026-01-01';
+    }
+    if (habit.completedDates.length > 0) {
+      const earliest = habit.completedDates.slice().sort()[0];
+      if (earliest && earliest < anchorDate) anchorDate = earliest;
+    }
+    const dtstartLocal = `${anchorDate}T${minutesToHHMM(habit.targetTimeMinutes)}:00`;
+    const colorToken: CategoryColorToken =
+      habit.colorToken ?? categoryToColorToken(habit.category);
+    const duration = habit.durationMinutes ?? 30;
+    const hhmm = minutesToHHMM(habit.targetTimeMinutes);
+
+    // Master daily recurring habit
+    items.push({
+      id: `habit:${habit.id}`,
+      title: habit.title,
+      completed: false,
+      dtstartLocal,
+      timezone: tz,
+      durationMinutes: duration,
+      rrule: habit.rrule || 'FREQ=DAILY',
+      energyLevel: habit.energyLevel ?? 1,
+      iconKey: habit.iconKey ?? null,
+      colorToken,
+      notificationOffsets: habit.reminderEnabled ? [0] : [],
+      subtasks: [],
+    });
+
+    // Completion overrides per completed YYYY-MM-DD date
+    for (const dateKey of habit.completedDates) {
+      items.push({
+        id: `habit:${habit.id}:${dateKey}`,
+        seriesId: `habit:${habit.id}`,
+        occurrenceKey: `${dateKey}T${hhmm}`,
+        isException: true,
+        title: habit.title,
+        completed: true,
+        dtstartLocal: `${dateKey}T${hhmm}:00`,
+        timezone: tz,
+        durationMinutes: duration,
+        energyLevel: habit.energyLevel ?? 1,
+        iconKey: habit.iconKey ?? null,
+        colorToken,
+        notificationOffsets: habit.reminderEnabled ? [0] : [],
+        subtasks: [],
+      });
+    }
+  }
+
+  return items;
+}
+
+export function extractLocalMinutesFromOccurrence(
+  occ: ExpandedOccurrence,
+  dayStartUtc: string
+): number {
+  return Math.round(minutesFromDayStart(occ.startAt, dayStartUtc));
+}
+
+export function mergeLayoutWithSlots(
+  occurrences: ExpandedOccurrence[],
+  positioned: PositionedBlock[],
+  dayStartMs: number
+): Map<string, VisualSlotLayout> {
+  const posMap = new Map(positioned.map((p) => [p.id, p]));
+  const inputs: VisualSlotInput[] = occurrences.map((occ) => {
+    const pos = posMap.get(occ.instanceId);
+    return {
+      id: occ.instanceId,
+      startMs: occ.startMs,
+      endMs: occ.endMs,
+      columnIndex: pos?.columnIndex ?? 0,
+      columnCount: pos?.columnCount ?? 1,
+    };
+  });
+  const slots = computeVisualBlockSlots(inputs, dayStartMs);
+  return new Map(slots.map((s) => [s.id, s]));
+}

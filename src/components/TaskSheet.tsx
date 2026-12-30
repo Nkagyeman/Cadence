@@ -44,8 +44,11 @@ export function TaskSheet({
   const [notes, setNotes] = useState(initialTask?.notes ?? '');
   const [priority, setPriority] = useState<TaskPriority>(initialTask?.priority ?? 'normal');
   const [category, setCategory] = useState<TaskCategory>(initialTask?.category ?? 'work');
+  const [isAllDay, setIsAllDay] = useState(Boolean(initialTask?.isAllDay));
   const [isScheduled, setIsScheduled] = useState(
-    initialTask?.startMinutes !== null && initialTask?.startMinutes !== undefined
+    !initialTask?.isAllDay &&
+      initialTask?.startMinutes !== null &&
+      initialTask?.startMinutes !== undefined
   );
   const [scheduledDate, setScheduledDate] = useState(
     initialTask?.scheduledDate ?? defaultDateKey ?? toDateKey()
@@ -76,10 +79,19 @@ export function TaskSheet({
       completedAt: initialTask?.completedAt,
       priority,
       category,
-      scheduledDate: isScheduled ? scheduledDate : null,
-      startMinutes: isScheduled ? startMinutes : null,
-      durationMinutes,
-      reminderMinutesBefore: isScheduled ? reminderMinutesBefore : null,
+      scheduledDate: isAllDay || isScheduled ? scheduledDate : null,
+      startMinutes: isAllDay ? 0 : isScheduled ? startMinutes : null,
+      durationMinutes: isAllDay ? 60 : durationMinutes,
+      reminderMinutesBefore: isScheduled && !isAllDay ? reminderMinutesBefore : null,
+      isAllDay,
+      seriesId: initialTask?.seriesId,
+      occurrenceKey: initialTask?.occurrenceKey,
+      isException: initialTask?.isException,
+      rrule: initialTask?.rrule,
+      energyLevel: initialTask?.energyLevel,
+      iconKey: initialTask?.iconKey,
+      colorToken: initialTask?.colorToken,
+      subtasks: initialTask?.subtasks,
     });
   };
 
@@ -188,19 +200,35 @@ export function TaskSheet({
 
         <div className="field-group">
           <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-            <span className="field-label">Schedule as Time Block</span>
+            <span className="field-label">Schedule</span>
             <div className="segmented">
               <button
                 type="button"
-                className={`seg-btn ${!isScheduled ? 'active' : ''}`}
-                onClick={() => setIsScheduled(false)}
+                className={`seg-btn ${!isScheduled && !isAllDay ? 'active' : ''}`}
+                onClick={() => {
+                  setIsAllDay(false);
+                  setIsScheduled(false);
+                }}
               >
                 Inbox
               </button>
               <button
                 type="button"
-                className={`seg-btn ${isScheduled ? 'active' : ''}`}
-                onClick={() => setIsScheduled(true)}
+                className={`seg-btn ${isAllDay ? 'active' : ''}`}
+                onClick={() => {
+                  setIsAllDay(true);
+                  setIsScheduled(false);
+                }}
+              >
+                All-Day
+              </button>
+              <button
+                type="button"
+                className={`seg-btn ${isScheduled && !isAllDay ? 'active' : ''}`}
+                onClick={() => {
+                  setIsAllDay(false);
+                  setIsScheduled(true);
+                }}
               >
                 Time Block
               </button>
@@ -208,21 +236,21 @@ export function TaskSheet({
           </div>
         </div>
 
-        {isScheduled && (
-          <>
-            <div className="form-grid-2">
-              <div className="field-group">
-                <label className="field-label" htmlFor="task-date-input">
-                  Date
-                </label>
-                <input
-                  id="task-date-input"
-                  type="date"
-                  className="text-input tnum"
-                  value={scheduledDate}
-                  onChange={(e) => setScheduledDate(e.target.value)}
-                />
-              </div>
+        {(isScheduled || isAllDay) && (
+          <div className="form-grid-2">
+            <div className="field-group">
+              <label className="field-label" htmlFor="task-date-input">
+                Date
+              </label>
+              <input
+                id="task-date-input"
+                type="date"
+                className="text-input tnum"
+                value={scheduledDate}
+                onChange={(e) => setScheduledDate(e.target.value)}
+              />
+            </div>
+            {isScheduled && !isAllDay && (
               <div className="field-group">
                 <label className="field-label" htmlFor="task-time-input">
                   Start Time
@@ -239,7 +267,12 @@ export function TaskSheet({
                   }}
                 />
               </div>
-            </div>
+            )}
+          </div>
+        )}
+
+        {isScheduled && !isAllDay && (
+          <>
 
             <div className="field-group">
               <span className="field-label">Duration</span>

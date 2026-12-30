@@ -1,3 +1,9 @@
+import type {
+  CategoryColorToken,
+  EnergyLevel,
+  SubtaskItem,
+} from './lib/schedule/types';
+
 export type TaskCategory = 'deep' | 'work' | 'personal' | 'health' | 'errands';
 
 export type TaskPriority = 'high' | 'normal' | 'low';
@@ -23,6 +29,21 @@ export interface Task {
   /** Minutes before startMinutes to trigger reminder, or null for off */
   reminderMinutesBefore: ReminderOffsetMinutes;
   createdAt: string;
+  // Turn 2 / Turn 3 Structured Pro metadata (all optional for backwards compatibility)
+  rrule?: string | null;
+  dtstartLocal?: string | null;
+  timezone?: string;
+  seriesId?: string | null;
+  occurrenceKey?: string | null;
+  isException?: boolean;
+  isCancelled?: boolean;
+  isAllDay?: boolean;
+  energyLevel?: EnergyLevel;
+  energyPointsOverride?: number | null;
+  iconKey?: string | null;
+  colorToken?: CategoryColorToken;
+  notificationOffsets?: number[];
+  subtasks?: SubtaskItem[];
 }
 
 export interface Habit {
@@ -37,6 +58,11 @@ export interface Habit {
   /** Deduplicated local YYYY-MM-DD completion dates */
   completedDates: string[];
   createdAt: string;
+  rrule?: string | null;
+  timezone?: string;
+  energyLevel?: EnergyLevel;
+  colorToken?: CategoryColorToken;
+  iconKey?: string | null;
 }
 
 export interface AppSettings {
@@ -46,6 +72,14 @@ export interface AppSettings {
   notificationsEnabled: boolean;
   soundEnabled: boolean;
   theme: 'light' | 'dark';
+  timezone?: string;
+}
+
+export interface EnergySettingsState {
+  enabled: boolean;
+  dailyLimit: number;
+  warningRatio: number;
+  weekdayOverrides: Record<string, number>;
 }
 
 export interface ActiveFocusSession {
@@ -66,4 +100,17 @@ export interface DueReminder {
   body: string;
   scheduledLabel: string;
   triggerMinutes: number;
+}
+
+export interface CreateRequestPayload {
+  date: string;
+  startTime: number | null;
+  durationMinutes: number;
+  isAllDay?: boolean;
+}
+
+export interface UndoToastItem {
+  id: string;
+  message: string;
+  onUndo: () => void;
 }

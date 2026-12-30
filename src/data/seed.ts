@@ -7,6 +7,22 @@ export function createSeedData(now: Date = new Date()): { tasks: Task[]; habits:
 
   const tasks: Task[] = [
     {
+      id: 'seed-task-allday-1',
+      title: 'Q1 Roadmap Review',
+      completed: false,
+      priority: 'normal',
+      category: 'work',
+      scheduledDate: today,
+      startMinutes: 0,
+      durationMinutes: 60,
+      reminderMinutesBefore: null,
+      isAllDay: true,
+      energyLevel: 0,
+      iconKey: 'target',
+      colorToken: 'sky',
+      createdAt: created,
+    },
+    {
       id: 'seed-task-1',
       title: 'Deep Focus: Project Architecture',
       notes: 'Draft core milestones and block off distractions.',
@@ -17,6 +33,13 @@ export function createSeedData(now: Date = new Date()): { tasks: Task[]; habits:
       startMinutes: 9 * 60,
       durationMinutes: 90,
       reminderMinutesBefore: 15,
+      energyLevel: -3,
+      iconKey: 'brain',
+      colorToken: 'indigo',
+      subtasks: [
+        { id: 'st-1', title: 'Draft core milestones', completed: true },
+        { id: 'st-2', title: 'Review timeline dependencies', completed: false },
+      ],
       createdAt: created,
     },
     {
@@ -29,7 +52,10 @@ export function createSeedData(now: Date = new Date()): { tasks: Task[]; habits:
       scheduledDate: today,
       startMinutes: 12 * 60 + 30,
       durationMinutes: 45,
-      reminderMinutesBefore: 10 as never, // normalized below to 15 or 5
+      reminderMinutesBefore: 5,
+      energyLevel: 2,
+      iconKey: 'utensils',
+      colorToken: 'mint',
       createdAt: created,
     },
     {
@@ -42,6 +68,9 @@ export function createSeedData(now: Date = new Date()): { tasks: Task[]; habits:
       startMinutes: 15 * 60,
       durationMinutes: 60,
       reminderMinutesBefore: 15,
+      energyLevel: -1,
+      iconKey: 'mail',
+      colorToken: 'sky',
       createdAt: created,
     },
     {
@@ -54,6 +83,9 @@ export function createSeedData(now: Date = new Date()): { tasks: Task[]; habits:
       startMinutes: null,
       durationMinutes: 45,
       reminderMinutesBefore: 15,
+      energyLevel: -1,
+      iconKey: 'shopping-bag',
+      colorToken: 'amber',
       createdAt: created,
     },
     {
@@ -66,12 +98,12 @@ export function createSeedData(now: Date = new Date()): { tasks: Task[]; habits:
       startMinutes: null,
       durationMinutes: 30,
       reminderMinutesBefore: 15,
+      energyLevel: -1,
+      iconKey: 'pen-line',
+      colorToken: 'lavender',
       createdAt: created,
     },
   ];
-
-  // Ensure valid reminder offset type
-  tasks[1].reminderMinutesBefore = 5;
 
   const habits: Habit[] = [
     {
@@ -81,6 +113,10 @@ export function createSeedData(now: Date = new Date()): { tasks: Task[]; habits:
       targetTimeMinutes: 8 * 60,
       durationMinutes: 30,
       reminderEnabled: true,
+      energyLevel: 1,
+      iconKey: 'droplet',
+      colorToken: 'mint',
+      rrule: 'FREQ=DAILY',
       completedDates: [
         addDays(today, -6),
         addDays(today, -5),
@@ -98,6 +134,10 @@ export function createSeedData(now: Date = new Date()): { tasks: Task[]; habits:
       targetTimeMinutes: 17 * 60 + 30,
       durationMinutes: 30,
       reminderEnabled: true,
+      energyLevel: 2,
+      iconKey: 'dumbbell',
+      colorToken: 'mint',
+      rrule: 'FREQ=DAILY',
       completedDates: [
         addDays(today, -4),
         addDays(today, -3),
@@ -113,7 +153,16 @@ export function createSeedData(now: Date = new Date()): { tasks: Task[]; habits:
       targetTimeMinutes: 21 * 60 + 30,
       durationMinutes: 30,
       reminderEnabled: true,
-      completedDates: [addDays(today, -9), addDays(today, -8), addDays(today, -2), addDays(today, -1)],
+      energyLevel: 1,
+      iconKey: 'book-open',
+      colorToken: 'lavender',
+      rrule: 'FREQ=DAILY',
+      completedDates: [
+        addDays(today, -9),
+        addDays(today, -8),
+        addDays(today, -2),
+        addDays(today, -1),
+      ],
       createdAt: created,
     },
   ];

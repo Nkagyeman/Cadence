@@ -3,36 +3,35 @@ import { describe, expect, it, vi } from 'vitest';
 import App from '../App';
 
 describe('Cadence App integration', () => {
-  it('renders Today timeline, habits strip, and allows dragging a time block to shift its time', () => {
+  it('renders VerticalTimeline, EnergyAndAllDayStrip, and drags a block in 15m increments (90px/hr)', () => {
     Element.prototype.setPointerCapture = vi.fn();
 
     render(<App />);
 
-    expect(screen.getByRole('button', { name: /Jump to today/i })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Open calendar for/i })).toBeInTheDocument();
     expect(screen.getByText('Deep Focus: Project Architecture')).toBeInTheDocument();
+    expect(screen.getByLabelText(/Energy budget/i)).toBeInTheDocument();
 
-    // At 1h zoom (64px/hr), dragging down 64px shifts 9:00 AM -> 10:00 AM
+    // At 90px/hr (1.5px/min), dragging down 90px shifts 09:00 -> 10:00
     const dragHandle = screen.getByLabelText(
       'Drag Deep Focus: Project Architecture to another time'
     );
     fireEvent.pointerDown(dragHandle, { pointerId: 1, clientY: 100 });
-    fireEvent.pointerMove(dragHandle, { pointerId: 1, clientY: 164 });
-    fireEvent.pointerUp(dragHandle, { pointerId: 1, clientY: 164 });
+    fireEvent.pointerMove(dragHandle, { pointerId: 1, clientY: 190 });
+    fireEvent.pointerUp(dragHandle, { pointerId: 1, clientY: 190 });
 
-    expect(screen.getByText('10:00 AM – 11:30 AM')).toBeInTheDocument();
+    expect(screen.getByText('10:00–11:30')).toBeInTheDocument();
+    expect(screen.getByText('Moved to 10:00')).toBeInTheDocument();
   });
 
-  it('zooms timeline from 1h to 30m and 15m intervals', () => {
+  it('opens DateJumpDrawer from header and switches between Month and Week tabs', () => {
     render(<App />);
 
-    expect(screen.queryByText('6:15 AM')).not.toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: '30m' }));
-    expect(screen.getByText('6:30 AM')).toBeInTheDocument();
-    expect(screen.queryByText('6:15 AM')).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /Open calendar for/i }));
+    expect(screen.getByRole('dialog', { name: 'Jump to date' })).toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole('button', { name: '15m' }));
-    expect(screen.getByText('6:15 AM')).toBeInTheDocument();
-    expect(screen.getByText('6:45 AM')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('tab', { name: 'Week' }));
+    expect(screen.getByText('Tap any day column to jump')).toBeInTheDocument();
   });
 
   it('chains the next added task to start where the previous task ended (6-7 -> 7)', () => {
@@ -53,7 +52,7 @@ describe('Cadence App integration', () => {
     expect(screen.getByLabelText('Start Time')).toHaveValue('07:00');
   });
 
-  it('automatically displays a habit with an assigned time on the daily timeline', () => {
+  it('automatically displays a habit with an assigned time on the vertical timeline', () => {
     render(<App />);
 
     fireEvent.click(screen.getAllByText('Habits')[0]);
@@ -65,10 +64,10 @@ describe('Cadence App integration', () => {
     });
     fireEvent.click(screen.getByRole('button', { name: 'Add' }));
 
-    // Switch back to Today timeline: Evening Stretch is in the habit strip AND on the timeline at 11:00 AM
+    // Switch back to Today timeline: Evening Stretch is rendered on the vertical timeline at 11:00–11:30
     fireEvent.click(screen.getAllByText('Today')[0]);
-    expect(screen.getAllByText('Evening Stretch').length).toBeGreaterThanOrEqual(2);
-    expect(screen.getByText('11:00 AM – 11:30 AM')).toBeInTheDocument();
+    expect(screen.getByText('Evening Stretch')).toBeInTheDocument();
+    expect(screen.getByText('11:00–11:30')).toBeInTheDocument();
   });
 
   it('increments habit streak when checking off a daily habit', () => {

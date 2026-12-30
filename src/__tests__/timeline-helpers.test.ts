@@ -3,6 +3,7 @@ import {
   buildRecurringExceptionPayload,
   capGapDefaultDuration,
   computeActiveBlockProgress,
+  computeAdaptiveTimelineLayout,
   computeVisualBlockSlots,
   formatDurationEditorial,
   getIconComponent,
@@ -101,5 +102,45 @@ describe('Turn 3 Timeline Helpers & Visual Registry', () => {
     expect(formatDurationEditorial(60)).toBe('1 hr');
     expect(formatDurationEditorial(90)).toBe('1 hr 30m');
     expect(formatDurationEditorial(45)).toBe('45m');
+  });
+
+  it('keeps an empty day compact between start and end anchors and expands proportionally as tasks are added', () => {
+    const dayStartMs = Date.parse('2026-12-30T00:00:00Z');
+    const emptyLayout = computeAdaptiveTimelineLayout({
+      blocks: [],
+      dayStartMs,
+      dayDurationMinutes: 1440,
+      dayStartHour: 6,
+      dayEndHour: 23,
+    });
+
+    expect(emptyLayout.windowStartMin).toBe(6 * 60);
+    expect(emptyLayout.windowEndMin).toBe(23 * 60);
+    expect(emptyLayout.gaps).toHaveLength(1);
+    expect(emptyLayout.totalHeight).toBeLessThan(300);
+
+    // Adding a 90-minute task expands totalHeight proportionally around the block
+    const oneTaskLayout = computeAdaptiveTimelineLayout({
+      blocks: [
+        {
+          id: 'eat',
+          startMs: Date.parse('2026-12-30T20:30:00Z'),
+          endMs: Date.parse('2026-12-30T21:30:00Z'),
+          columnIndex: 0,
+          columnCount: 1,
+        },
+      ],
+      dayStartMs,
+      dayDurationMinutes: 1440,
+      dayStartHour: 6,
+      dayEndHour: 23,
+    });
+
+    expect(oneTaskLayout.gaps).toHaveLength(2);
+    expect(oneTaskLayout.totalHeight).toBeGreaterThan(emptyLayout.totalHeight + 60);
+
+    // Verify monotonic mapping and exact 90px -> +60m conversion inside the added task
+    const yStart = oneTaskLayout.minutesToY(20 * 60 + 30);
+    expect(Math.round(oneTaskLayout.yToMinutes(yStart + 45))).toBe(21 * 60);
   });
 });

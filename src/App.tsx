@@ -1813,6 +1813,7 @@ export function App() {
                 onOpenReplan={() => setIsReplanOpen(true)}
                 onRequestCreate={handleRequestCreate}
                 onStartFocus={handleStartFocusOccurrence}
+                onOpenScheduleHours={() => navigateTab('alerts')}
               />
             </div>
 

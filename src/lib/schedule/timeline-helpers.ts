@@ -495,3 +495,269 @@ export function computeAutoFitPlan(
 
   return proposals;
 }
+
+export interface AdaptiveSegment {
+  kind: 'gap' | 'busy';
+  startMin: number;
+  endMin: number;
+  startY: number;
+  endY: number;
+}
+
+export interface AdaptiveGapBlock {
+  startMin: number;
+  endMin: number;
+  durationMinutes: number;
+  topY: number;
+  heightPx: number;
+  milestoneHours: number[];
+}
+
+export interface AdaptiveTimelineLayout {
+  windowStartMin: number;
+  windowEndMin: number;
+  startAnchorY: number;
+  endAnchorY: number;
+  totalHeight: number;
+  slots: Map<string, VisualSlotLayout>;
+  gaps: AdaptiveGapBlock[];
+  segments: AdaptiveSegment[];
+  minutesToY: (minute: number) => number;
+  yToMinutes: (y: number) => number;
+}
+
+function computeCompressedGapHeight(gapMinutes: number, pxPerMinute: number): number {
+  if (gapMinutes <= 15) {
+    return Math.max(10, gapMinutes * pxPerMinute);
+  }
+  if (gapMinutes <= 45) {
+    return gapMinutes * pxPerMinute;
+  }
+  if (gapMinutes <= 180) {
+    return 67.5 + ((gapMinutes - 45) / 135) * 32.5;
+  }
+  return 100 + Math.min(48, ((gapMinutes - 180) / 900) * 48);
+}
+
+function pickGapMilestoneHours(startMin: number, endMin: number): number[] {
+  const gapMin = endMin - startMin;
+  if (gapMin < 150) return [];
+  const candidates: number[] = [];
+  const firstHour = Math.floor(startMin / 60) + 1;
+  const lastHour = Math.ceil(endMin / 60) - 1;
+  for (let h = firstHour; h <= lastHour; h += 1) {
+    const hm = h * 60;
+    if (hm - startMin >= 45 && endMin - hm >= 45) {
+      candidates.push(h);
+    }
+  }
+  if (candidates.length <= 2) return candidates;
+  const mid1 = candidates[Math.floor(candidates.length / 3)];
+  const mid2 = candidates[Math.floor((candidates.length * 2) / 3)];
+  return mid1 === mid2 ? [mid1] : [mid1, mid2];
+}
+
+/**
+ * Computes an adaptive Structured-style timeline coordinate system:
+ * empty gaps compress cleanly between anchored day boundaries while
+ * added tasks expand proportionally (90px/hr by default) around their slots.
+ */
+export function computeAdaptiveTimelineLayout(params: {
+  blocks: VisualSlotInput[];
+  dayStartMs: number;
+  dayDurationMinutes: number;
+  dayStartHour: number;
+  dayEndHour: number;
+  pxPerMinute?: number;
+  minVisualHeight?: number;
+}): AdaptiveTimelineLayout {
+  const {
+    blocks,
+    dayStartMs,
+    dayDurationMinutes,
+    dayStartHour,
+    dayEndHour,
+    pxPerMinute = PIXELS_PER_MINUTE,
+    minVisualHeight = MIN_VISUAL_SLOT_HEIGHT,
+  } = params;
+
+  const blockMinutes = blocks.map((b) => ({
+    block: b,
+    startMin: Math.max(0, Math.floor((b.startMs - dayStartMs) / 60000)),
+    endMin: Math.min(
+      dayDurationMinutes,
+      Math.max(
+        Math.floor((b.startMs - dayStartMs) / 60000) + 1,
+        Math.ceil((b.endMs - dayStartMs) / 60000)
+      )
+    ),
+  }));
+
+  const windowStartMin = Math.max(
+    0,
+    Math.min(
+      dayStartHour * 60,
+      ...blockMinutes.map((bm) => bm.startMin)
+    )
+  );
+  const windowEndMin = Math.min(
+    dayDurationMinutes,
+    Math.max(
+      Math.min(dayDurationMinutes, Math.max(dayStartHour * 60 + 60, dayEndHour * 60)),
+      ...blockMinutes.map((bm) => bm.endMin)
+    )
+  );
+
+  // Merge overlapping busy intervals into chronological clusters
+  const sortedBlocks = blockMinutes
+    .slice()
+    .sort((a, b) => a.startMin - b.startMin || a.endMin - b.endMin);
+
+  interface BusyCluster {
+    startMin: number;
+    endMin: number;
+    items: VisualSlotInput[];
+  }
+  const clusters: BusyCluster[] = [];
+  for (const bm of sortedBlocks) {
+    const last = clusters[clusters.length - 1];
+    if (last && bm.startMin < last.endMin) {
+      last.endMin = Math.max(last.endMin, bm.endMin);
+      last.items.push(bm.block);
+    } else {
+      clusters.push({
+        startMin: bm.startMin,
+        endMin: bm.endMin,
+        items: [bm.block],
+      });
+    }
+  }
+
+  const startAnchorY = 30;
+  const spineTopY = 58;
+  let cursorY = spineTopY;
+
+  const segments: AdaptiveSegment[] = [];
+  const gaps: AdaptiveGapBlock[] = [];
+  const slots = new Map<string, VisualSlotLayout>();
+
+  let minuteCursor = windowStartMin;
+
+  const pushGap = (gStart: number, gEnd: number) => {
+    const durationMinutes = gEnd - gStart;
+    if (durationMinutes <= 0) return;
+    const h = computeCompressedGapHeight(durationMinutes, pxPerMinute);
+    const startY = cursorY;
+    const endY = startY + h;
+    segments.push({ kind: 'gap', startMin: gStart, endMin: gEnd, startY, endY });
+    if (durationMinutes >= 15) {
+      gaps.push({
+        startMin: gStart,
+        endMin: gEnd,
+        durationMinutes,
+        topY: startY,
+        heightPx: h,
+        milestoneHours: pickGapMilestoneHours(gStart, gEnd),
+      });
+    }
+    cursorY = endY;
+  };
+
+  for (const cluster of clusters) {
+    if (cluster.startMin > minuteCursor) {
+      pushGap(minuteCursor, cluster.startMin);
+    }
+
+    const clusterStartMs = dayStartMs + cluster.startMin * 60000;
+    const relativeSlots = computeVisualBlockSlots(
+      cluster.items,
+      clusterStartMs,
+      pxPerMinute,
+      minVisualHeight
+    );
+
+    const maxRelativeBottom = relativeSlots.reduce(
+      (max, s) => Math.max(max, s.visualTop + s.visualHeight),
+      0
+    );
+    const spanPx = Math.max(
+      (cluster.endMin - cluster.startMin) * pxPerMinute,
+      maxRelativeBottom
+    );
+
+    const clusterStartY = cursorY;
+    const clusterEndY = clusterStartY + spanPx;
+
+    for (const rel of relativeSlots) {
+      slots.set(rel.id, {
+        ...rel,
+        proportionalTop: clusterStartY + rel.proportionalTop,
+        visualTop: clusterStartY + rel.visualTop,
+      });
+    }
+
+    segments.push({
+      kind: 'busy',
+      startMin: cluster.startMin,
+      endMin: cluster.endMin,
+      startY: clusterStartY,
+      endY: clusterEndY,
+    });
+
+    cursorY = clusterEndY;
+    minuteCursor = Math.max(minuteCursor, cluster.endMin);
+  }
+
+  if (minuteCursor < windowEndMin) {
+    pushGap(minuteCursor, windowEndMin);
+  }
+
+  const endAnchorY = cursorY + 28;
+  const totalHeight = endAnchorY + 40;
+
+  const minutesToY = (minute: number): number => {
+    if (minute <= windowStartMin) return spineTopY;
+    if (minute >= windowEndMin) return cursorY;
+    for (const seg of segments) {
+      if (minute <= seg.endMin) {
+        const spanMin = Math.max(1, seg.endMin - seg.startMin);
+        const frac = Math.max(0, Math.min(1, (minute - seg.startMin) / spanMin));
+        return seg.startY + frac * (seg.endY - seg.startY);
+      }
+    }
+    return cursorY;
+  };
+
+  const yToMinutes = (y: number): number => {
+    if (y <= spineTopY) {
+      return Math.max(0, windowStartMin + (y - spineTopY) / pxPerMinute);
+    }
+    if (y >= cursorY) {
+      return Math.min(
+        dayDurationMinutes,
+        windowEndMin + (y - cursorY) / pxPerMinute
+      );
+    }
+    for (const seg of segments) {
+      if (y <= seg.endY) {
+        const spanY = Math.max(1, seg.endY - seg.startY);
+        const frac = Math.max(0, Math.min(1, (y - seg.startY) / spanY));
+        return seg.startMin + frac * (seg.endMin - seg.startMin);
+      }
+    }
+    return windowEndMin;
+  };
+
+  return {
+    windowStartMin,
+    windowEndMin,
+    startAnchorY,
+    endAnchorY,
+    totalHeight,
+    slots,
+    gaps,
+    segments,
+    minutesToY,
+    yToMinutes,
+  };
+}

@@ -1,29 +1,29 @@
 import {
   Bell,
   Calendar,
-  CalendarPlus,
   Check,
   GripVertical,
+  Moon,
   Play,
   Plus,
   Repeat2,
   RotateCcw,
   Smartphone,
+  Sun,
   Zap,
 } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   capGapDefaultDuration,
   computeActiveBlockProgress,
+  computeAdaptiveTimelineLayout,
   computeItemEnergyDelta,
-  findFreeGaps,
   formatClock24FromInstant,
   formatDurationEditorial,
   formatTimeRange24,
   getDayBoundsUtc,
   getIconComponent,
   layoutOverlappingBlocks,
-  mergeLayoutWithSlots,
   minutesFromDayStart,
   minutesToHHMM,
   minutesToPx,
@@ -54,6 +54,7 @@ interface VerticalTimelineProps {
   onOpenReplan: () => void;
   onRequestCreate: (payload: CreateRequestPayload) => void;
   onStartFocus?: (occ: ExpandedOccurrence) => void;
+  onOpenScheduleHours?: () => void;
 }
 
 interface DragInteraction {
@@ -93,6 +94,7 @@ export function VerticalTimeline({
   onOpenReplan,
   onRequestCreate,
   onStartFocus,
+  onOpenScheduleHours,
 }: VerticalTimelineProps) {
   const isToday = selectedDateKey === todayKey;
   const gridRef = useRef<HTMLDivElement | null>(null);
@@ -136,12 +138,6 @@ export function VerticalTimeline({
     [occurrences]
   );
 
-  const hasOvernightItems = useMemo(() => {
-    return timedOccurrences.some(
-      (occ) => minutesFromDayStart(occ.startAt, dayBounds.startAt) < 330
-    );
-  }, [timedOccurrences, dayBounds.startAt]);
-
   const positioned = useMemo(() => {
     return layoutOverlappingBlocks(
       timedOccurrences.map((occ) => ({
@@ -152,48 +148,29 @@ export function VerticalTimeline({
     );
   }, [timedOccurrences]);
 
-  const visualSlots = useMemo(
-    () => mergeLayoutWithSlots(timedOccurrences, positioned, dayBounds.startMs),
-    [timedOccurrences, positioned, dayBounds.startMs]
-  );
+  const adaptiveLayout = useMemo(() => {
+    const posById = new Map(positioned.map((p) => [p.id, p]));
+    const blocks = timedOccurrences.map((occ) => {
+      const pos = posById.get(occ.instanceId);
+      return {
+        id: occ.instanceId,
+        startMs: occ.startMs,
+        endMs: occ.endMs,
+        columnIndex: pos?.columnIndex ?? 0,
+        columnCount: pos?.columnCount ?? 1,
+      };
+    });
 
-  const activeWindowBounds = useMemo(() => {
-    const startMin = Math.min(
-      dayStartHour * 60,
-      ...timedOccurrences.map((o) =>
-        Math.max(0, Math.floor(minutesFromDayStart(o.startAt, dayBounds.startAt)))
-      )
-    );
-    const endMin = Math.max(
-      dayEndHour * 60,
-      ...timedOccurrences.map((o) =>
-        Math.min(
-          dayBounds.durationMinutes,
-          Math.ceil(minutesFromDayStart(o.endAt, dayBounds.startAt))
-        )
-      )
-    );
-    return {
-      startAt: new Date(dayBounds.startMs + startMin * 60000).toISOString(),
-      endAt: new Date(dayBounds.startMs + endMin * 60000).toISOString(),
-    };
-  }, [dayStartHour, dayEndHour, timedOccurrences, dayBounds]);
-
-  const freeGaps = useMemo(() => {
-    return findFreeGaps(
-      timedOccurrences.map((o) => ({
-        id: o.instanceId,
-        startAt: o.startAt,
-        endAt: o.endAt,
-      })),
-      activeWindowBounds.startAt,
-      activeWindowBounds.endAt,
-      15
-    );
-  }, [timedOccurrences, activeWindowBounds]);
+    return computeAdaptiveTimelineLayout({
+      blocks,
+      dayStartMs: dayBounds.startMs,
+      dayDurationMinutes: dayBounds.durationMinutes,
+      dayStartHour,
+      dayEndHour,
+    });
+  }, [timedOccurrences, positioned, dayBounds, dayStartHour, dayEndHour]);
 
   const totalDayMinutes = dayBounds.durationMinutes;
-  const gridHeight = minutesToPx(totalDayMinutes, PX_PER_HOUR);
 
   const nowMinutes = useMemo(() => {
     if (!isToday || nowMs === null) return null;
@@ -202,19 +179,31 @@ export function VerticalTimeline({
     return min;
   }, [isToday, nowMs, dayBounds.startMs, totalDayMinutes]);
 
-  // Smooth scroll once on Today mount so "now" sits ~30% down the viewport
+  const nowTopPx = useMemo(() => {
+    if (nowMinutes === null) return null;
+    return adaptiveLayout.minutesToY(nowMinutes);
+  }, [nowMinutes, adaptiveLayout]);
+
+  // Smooth scroll once on Today mount only when expanded day exceeds viewport height
   useEffect(() => {
-    if (!isToday || nowMinutes === null || hasAutoScrolledRef.current) return;
+    if (
+      !isToday ||
+      nowTopPx === null ||
+      hasAutoScrolledRef.current ||
+      typeof window === 'undefined'
+    ) {
+      return;
+    }
     hasAutoScrolledRef.current = true;
+    if (adaptiveLayout.totalHeight <= window.innerHeight * 0.78) {
+      return;
+    }
     const raf = window.requestAnimationFrame(() => {
       const gridEl = gridRef.current;
       if (!gridEl || typeof window.scrollTo !== 'function') return;
       const rect = gridEl.getBoundingClientRect();
       const targetDocY =
-        window.scrollY +
-        rect.top +
-        minutesToPx(nowMinutes, PX_PER_HOUR) -
-        window.innerHeight * 0.32;
+        window.scrollY + rect.top + nowTopPx - window.innerHeight * 0.32;
       try {
         window.scrollTo({ top: Math.max(0, targetDocY), behavior: 'smooth' });
       } catch {
@@ -222,7 +211,7 @@ export function VerticalTimeline({
       }
     });
     return () => window.cancelAnimationFrame(raf);
-  }, [isToday, nowMinutes]);
+  }, [isToday, nowTopPx, adaptiveLayout.totalHeight]);
 
   // Clear pending long-press timer on unmount
   useEffect(() => {
@@ -295,7 +284,6 @@ export function VerticalTimeline({
     }
 
     if (nextDrag.pointerType !== 'mouse') {
-      // Touch: require 250ms hold before activating drag so native scroll stays smooth
       clearLongPress();
       const targetEl = e.currentTarget as HTMLElement;
       const pid = e.pointerId;
@@ -313,7 +301,9 @@ export function VerticalTimeline({
           }
         }
         suppressClickRef.current = true;
-        setDrag((prev) => (prev && prev.pointerId === pid ? { ...prev, active: true } : prev));
+        setDrag((prev) =>
+          prev && prev.pointerId === pid ? { ...prev, active: true } : prev
+        );
       }, LONG_PRESS_MS);
     }
 
@@ -348,18 +338,19 @@ export function VerticalTimeline({
     e.preventDefault();
     maybeAutoScroll(e.clientY);
 
-    const deltaMin = pxToMinutes(dy, PX_PER_HOUR);
-
     if (drag.mode === 'move') {
+      const initialY = adaptiveLayout.minutesToY(drag.initialStartMin);
+      const rawMin = adaptiveLayout.yToMinutes(initialY + dy);
       const maxStart = Math.max(0, totalDayMinutes - drag.initialDurationMin);
       const nextStart = Math.min(
         maxStart,
-        Math.max(0, snapMinutes(drag.initialStartMin + deltaMin, 15))
+        Math.max(0, snapMinutes(Math.round(rawMin), 15))
       );
       if (nextStart !== drag.previewStartMin) {
         setDrag((prev) => (prev ? { ...prev, previewStartMin: nextStart } : null));
       }
     } else {
+      const deltaMin = pxToMinutes(dy, PX_PER_HOUR);
       const maxDur = Math.max(15, totalDayMinutes - drag.initialStartMin);
       const nextDur = Math.min(
         maxDur,
@@ -394,10 +385,11 @@ export function VerticalTimeline({
     setDrag(null);
   };
 
-  const hours = useMemo(() => {
-    const count = Math.ceil(totalDayMinutes / 60);
-    return Array.from({ length: count }, (_, i) => i);
-  }, [totalDayMinutes]);
+  const startBoundaryLabel = minutesToHHMM(adaptiveLayout.windowStartMin);
+  const endBoundaryLabel =
+    adaptiveLayout.windowEndMin >= totalDayMinutes
+      ? '24:00'
+      : minutesToHHMM(adaptiveLayout.windowEndMin);
 
   return (
     <div className={`view-body ${drag?.active ? 'timeline-dragging-active' : ''}`}>
@@ -466,92 +458,112 @@ export function VerticalTimeline({
         <div
           ref={gridRef}
           className="vtl-grid"
-          style={{ height: gridHeight }}
+          style={{ height: adaptiveLayout.totalHeight }}
           onClick={() => setSelectedInstanceId(null)}
         >
-          {/* Continuous Vertical Hairline Spine */}
-          <div className="vtl-spine-line" aria-hidden="true" />
+          {/* Continuous Vertical Hairline Spine between Start and End Anchors */}
+          <div
+            className="vtl-spine-line"
+            aria-hidden="true"
+            style={{
+              top: adaptiveLayout.startAnchorY + 20,
+              height: Math.max(
+                0,
+                adaptiveLayout.endAnchorY - adaptiveLayout.startAnchorY - 40
+              ),
+            }}
+          />
 
-          {/* Hourly Ticks (00:00-24:00, soft dimmed overnight if empty) */}
-          {hours.map((hour) => {
-            const topPx = minutesToPx(hour * 60, PX_PER_HOUR);
-            const isOvernight = hour < 6 && !hasOvernightItems;
-            const hourLabel = `${String(hour).padStart(2, '0')}:00`;
-            const hasBlockAtHour = timedOccurrences.some((occ) => {
-              const slot = visualSlots.get(occ.instanceId);
-              if ((slot?.columnCount ?? 1) > 1) return false;
-              const startMin = minutesFromDayStart(occ.startAt, dayBounds.startAt);
-              return Math.abs(startMin - hour * 60) <= 20;
-            });
-            return (
-              <div
-                key={hour}
-                className={`vtl-hour-tick ${isOvernight ? 'overnight' : ''}`}
-                style={{ top: topPx, height: PX_PER_HOUR }}
-                onClick={(e) => {
-                  e.stopPropagation();
-                  onRequestCreate({
-                    date: selectedDateKey,
-                    startTime: hour * 60,
-                    durationMinutes: 60,
-                  });
-                }}
-              >
-                <span
-                  className="vtl-hour-label tnum"
-                  style={{ opacity: hasBlockAtHour ? 0 : undefined }}
-                >
-                  {hourLabel}
-                </span>
-                <div className="vtl-hour-line" />
-              </div>
-            );
-          })}
+          {/* Day Start Anchor */}
+          <button
+            type="button"
+            className="vtl-anchor-row"
+            style={{ top: adaptiveLayout.startAnchorY - 22 }}
+            onClick={(e) => {
+              e.stopPropagation();
+              onOpenScheduleHours?.();
+            }}
+            aria-label={`Timeline starts at ${startBoundaryLabel}`}
+          >
+            <span className="vtl-anchor-time tnum">{startBoundaryLabel}</span>
+            <span className="vtl-anchor-circle start">
+              <Sun size={18} strokeWidth={1.75} />
+            </span>
+            <span className="vtl-anchor-content">
+              <span className="vtl-anchor-meta tnum">{startBoundaryLabel}</span>
+              <span className="vtl-anchor-title">Rise &amp; Start</span>
+            </span>
+          </button>
 
-          {/* Tappable Free-Time Gap Rails (>= 15m) */}
-          {freeGaps.map((gap) => {
-            const startMin = minutesFromDayStart(gap.startAt, dayBounds.startAt);
-            let topPx = minutesToPx(startMin, PX_PER_HOUR);
-            const endPx = minutesToPx(
-              minutesFromDayStart(gap.endAt, dayBounds.startAt),
-              PX_PER_HOUR
-            );
-            // Push gap row below any expanded minimum-height block ending right before this gap
-            for (const occ of timedOccurrences) {
-              if (Math.abs(occ.endMs - gap.startMs) <= 60000) {
-                const s = visualSlots.get(occ.instanceId);
-                if (s) {
-                  topPx = Math.max(topPx, s.visualTop + s.visualHeight + 2);
-                }
-              }
-            }
-            const heightPx = endPx - topPx;
-            if (heightPx < 24) return null;
-
+          {/* Compressed / Adaptive Free-Time Gap Rails (>= 15m) */}
+          {adaptiveLayout.gaps.map((gap) => {
             const suggestedDur = capGapDefaultDuration(gap.durationMinutes, 60);
+            const isLargeGap = gap.heightPx >= 78;
+            const gapDefaultStart =
+              isToday &&
+              nowMinutes !== null &&
+              nowMinutes > gap.startMin &&
+              nowMinutes < gap.endMin - 15
+                ? snapMinutes(Math.ceil(nowMinutes), 15)
+                : snapMinutes(gap.startMin, 15);
 
             return (
-              <div
-                key={`gap-${gap.startMs}`}
-                className="vtl-gap-row"
-                style={{ top: topPx, height: heightPx }}
-              >
-                <div className="vtl-gap-spine-dash" aria-hidden="true" />
-                <button
-                  type="button"
-                  className="vtl-gap-btn tnum"
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    onRequestCreate({
-                      date: selectedDateKey,
-                      startTime: snapMinutes(startMin, 15),
-                      durationMinutes: suggestedDur,
-                    });
-                  }}
+              <div key={`gap-${gap.startMin}`}>
+                {/* Intermediate milestone time hints inside large empty stretches */}
+                {gap.milestoneHours.map((h) => {
+                  const y = adaptiveLayout.minutesToY(h * 60);
+                  if (nowTopPx !== null && Math.abs(y - nowTopPx) < 24) {
+                    return null;
+                  }
+                  return (
+                    <div
+                      key={`ms-${h}`}
+                      className="vtl-milestone-tick"
+                      style={{ top: y }}
+                      aria-hidden="true"
+                    >
+                      <span className="vtl-hour-label tnum">
+                        {`${String(h).padStart(2, '0')}:00`}
+                      </span>
+                    </div>
+                  );
+                })}
+
+                <div
+                  className="vtl-gap-row"
+                  style={{ top: gap.topY, height: gap.heightPx }}
                 >
-                  <Plus size={12} strokeWidth={1.75} />
-                  <span>{formatDurationEditorial(gap.durationMinutes)} free</span>
-                </button>
+                  <div className="vtl-gap-spine-dash" aria-hidden="true" />
+                  <div className="vtl-gap-body">
+                    {isLargeGap && (
+                      <span className="vtl-gap-summary tnum">
+                        {formatDurationEditorial(gap.durationMinutes)} free
+                      </span>
+                    )}
+                    <button
+                      type="button"
+                      className={`vtl-gap-btn tnum ${isLargeGap ? 'prominent' : ''}`}
+                      aria-label={`Schedule task at ${minutesToHHMM(gapDefaultStart)} (${formatDurationEditorial(gap.durationMinutes)} free)`}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        onRequestCreate({
+                          date: selectedDateKey,
+                          startTime: gapDefaultStart,
+                          durationMinutes: suggestedDur,
+                        });
+                      }}
+                    >
+                      <span className="vtl-gap-plus">
+                        <Plus size={11} strokeWidth={2.25} />
+                      </span>
+                      <span>
+                        {isLargeGap
+                          ? 'Add Task'
+                          : `${formatDurationEditorial(gap.durationMinutes)} free`}
+                      </span>
+                    </button>
+                  </div>
+                </div>
               </div>
             );
           })}
@@ -561,15 +573,15 @@ export function VerticalTimeline({
             <div
               className="vtl-landing-guide"
               style={{
-                top: minutesToPx(drag.previewStartMin, PX_PER_HOUR),
+                top: adaptiveLayout.minutesToY(drag.previewStartMin),
                 height: Math.max(44, minutesToPx(drag.previewDurationMin, PX_PER_HOUR)),
               }}
             />
           )}
 
-          {/* Scheduled & Recurring Timeline Rows */}
+          {/* Scheduled & Recurring Timeline Rows (expand proportionally) */}
           {timedOccurrences.map((occ) => {
-            const slot = visualSlots.get(occ.instanceId);
+            const slot = adaptiveLayout.slots.get(occ.instanceId);
             const isDraggingThis =
               drag?.active && drag.occ.instanceId === occ.instanceId;
 
@@ -581,8 +593,8 @@ export function VerticalTimeline({
               : occ.durationMinutes;
 
             const topPx = isDraggingThis
-              ? minutesToPx(drag.previewStartMin, PX_PER_HOUR)
-              : (slot?.visualTop ?? minutesToPx(activeStartMin, PX_PER_HOUR));
+              ? adaptiveLayout.minutesToY(drag.previewStartMin)
+              : (slot?.visualTop ?? adaptiveLayout.minutesToY(activeStartMin));
             const heightPx = isDraggingThis
               ? Math.max(52, minutesToPx(drag.previewDurationMin, PX_PER_HOUR) - 2)
               : (slot?.visualHeight ?? 52);
@@ -630,17 +642,14 @@ export function VerticalTimeline({
                 style={{
                   top: topPx,
                   height: heightPx,
-                  ...(isMultiCol
-                    ? {
-                        left: `calc(52px + (100% - 52px) * ${colIdx / colCount})`,
-                        width: `calc((100% - 52px) / ${colCount} - 3px)`,
-                      }
-                    : { left: 0, right: 0 }),
+                  left: isMultiCol
+                    ? `calc(54px + ${(colIdx / colCount) * 100}% - ${(colIdx / colCount) * 58}px)`
+                    : 0,
+                  width: isMultiCol
+                    ? `calc((100% - 60px) / ${colCount} - 3px)`
+                    : '100%',
                 }}
-                onPointerDown={(e) => {
-                  if ((e.target as HTMLElement).closest('button')) return;
-                  beginDragInteraction(e, occ, 'move', false);
-                }}
+                onPointerDown={(e) => beginDragInteraction(e, occ, 'move', false)}
                 onPointerMove={handlePointerMove}
                 onPointerUp={handlePointerEnd}
                 onPointerCancel={handlePointerEnd}
@@ -651,44 +660,63 @@ export function VerticalTimeline({
                   onOpenOccurrence(occ);
                 }}
               >
+                {/* Live Drag / Resize Time Pill */}
                 {isDraggingThis && (
-                  <div className="vtl-drag-tooltip tnum">
-                    {drag.mode === 'move'
-                      ? timeRangeLabel
-                      : `${formatDurationEditorial(activeDurMin)} · ends ${minutesToHHMM(activeStartMin + activeDurMin)}`}
+                  <div className="vtl-drag-pill tnum">
+                    {drag.mode === 'resize'
+                      ? `${formatDurationEditorial(activeDurMin)} · ends ${minutesToHHMM(
+                          activeStartMin + activeDurMin
+                        )}`
+                      : timeRangeLabel}
                   </div>
                 )}
 
-                {/* Col 1: Left Time Rail (hidden in multi-col slices 1..n) */}
+                {/* Col 1: Left Time Rail */}
                 {!isMultiCol && (
-                  <div className="vtl-time-rail tnum">{startClockLabel}</div>
+                  <div
+                    className="vtl-time-rail tnum"
+                    style={{
+                      opacity:
+                        nowTopPx !== null && Math.abs(topPx - nowTopPx) < 18 ? 0 : 1,
+                    }}
+                  >
+                    {startClockLabel}
+                  </div>
                 )}
 
-                {/* Col 2: Vertical Capsule Spine */}
+                {/* Col 2: Continuous Vertical Capsule Spine */}
                 <div className="vtl-capsule-col">
                   <div
-                    className={`vtl-capsule ${isSmallCapsule ? 'circle' : ''}`}
+                    className={`vtl-capsule ${isSmallCapsule ? 'small' : ''}`}
                     style={{
-                      height: isSmallCapsule ? (isMultiCol ? 30 : 40) : capsuleHeight,
-                      width: isSmallCapsule ? (isMultiCol ? 30 : 40) : isMultiCol ? 28 : 44,
-                      backgroundColor: style.wash,
+                      height: capsuleHeight,
+                      backgroundColor: '#FFFFFF',
                       color: style.deep,
                     }}
                   >
+                    <div
+                      className="vtl-capsule-wash"
+                      style={{ backgroundColor: style.wash }}
+                    />
                     {progress.isActive && (
                       <div
                         className="vtl-capsule-progress"
                         style={{
-                          height: `${progress.elapsedRatio * 100}%`,
+                          height: `${Math.round(progress.elapsedRatio * 100)}%`,
                           backgroundColor: style.progressFill,
                         }}
                       />
                     )}
-                    <Icon
-                      size={isMultiCol ? 14 : 18}
-                      strokeWidth={1.75}
-                      style={{ position: 'relative', zIndex: 1 }}
-                    />
+                    <span
+                      style={{
+                        position: 'relative',
+                        zIndex: 1,
+                        display: 'inline-flex',
+                        color: style.deep,
+                      }}
+                    >
+                      <Icon size={17} strokeWidth={1.75} />
+                    </span>
                   </div>
                 </div>
 
@@ -841,12 +869,33 @@ export function VerticalTimeline({
             );
           })}
 
-          {/* Live Sky-Blue "Now" Line (Today only, hydration-safe) */}
-          {nowMinutes !== null && (
+          {/* Day End Anchor */}
+          <button
+            type="button"
+            className="vtl-anchor-row"
+            style={{ top: adaptiveLayout.endAnchorY - 22 }}
+            onClick={(e) => {
+              e.stopPropagation();
+              onOpenScheduleHours?.();
+            }}
+            aria-label={`Timeline ends at ${endBoundaryLabel}`}
+          >
+            <span className="vtl-anchor-time tnum">{endBoundaryLabel}</span>
+            <span className="vtl-anchor-circle end">
+              <Moon size={18} strokeWidth={1.75} />
+            </span>
+            <span className="vtl-anchor-content">
+              <span className="vtl-anchor-meta tnum">{endBoundaryLabel}</span>
+              <span className="vtl-anchor-title">Wind Down</span>
+            </span>
+          </button>
+
+          {/* Live Sky-Blue "Now" Indicator (Today only, hydration-safe) */}
+          {nowMinutes !== null && nowTopPx !== null && (
             <div
               ref={nowLineRef}
               className="vtl-now-line"
-              style={{ top: minutesToPx(nowMinutes, PX_PER_HOUR) }}
+              style={{ top: nowTopPx }}
               aria-label={`Current time ${minutesToHHMM(nowMinutes)}`}
             >
               <span className="vtl-now-pill tnum">
@@ -858,26 +907,6 @@ export function VerticalTimeline({
           )}
         </div>
       </section>
-
-      {timedOccurrences.length === 0 && (
-        <div className="empty-state">
-          <CalendarPlus size={20} strokeWidth={1.75} style={{ color: 'var(--ink-muted)' }} />
-          <span>Your timeline is open for this day.</span>
-          <button
-            type="button"
-            className="subtle-pill-btn"
-            onClick={() =>
-              onRequestCreate({
-                date: selectedDateKey,
-                startTime: 9 * 60,
-                durationMinutes: 60,
-              })
-            }
-          >
-            Add morning block
-          </button>
-        </div>
-      )}
     </div>
   );
 }

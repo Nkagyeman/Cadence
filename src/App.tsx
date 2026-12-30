@@ -1,4 +1,5 @@
 import {
+  BarChart2,
   Bell,
   CalendarDays,
   CheckSquare,
@@ -9,13 +10,16 @@ import {
   Plus,
   SlidersHorizontal,
   Sparkles,
+  Timer,
 } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AlertsView } from './components/AlertsView';
-import { FocusBanner } from './components/FocusBanner';
+import { FocusView } from './components/focus/FocusView';
+import { MiniTimerBar } from './components/focus/MiniTimerBar';
 import { HabitSheet } from './components/HabitSheet';
 import { HabitsView } from './components/HabitsView';
 import { ReminderToast } from './components/ReminderToast';
+import { WeeklyReviewView } from './components/review/WeeklyReviewView';
 import { AIIntakeSheet } from './components/sheets/AIIntakeSheet';
 import { BlueprintSheet } from './components/sheets/BlueprintSheet';
 import { ReplanSheet } from './components/sheets/ReplanSheet';
@@ -35,6 +39,23 @@ import { createSeedData } from './data/seed';
 import { usePersistentState } from './hooks/usePersistentState';
 import type { SanitizedIntakeDraft } from './lib/ai/sanitize';
 import {
+  completeTimer,
+  createInitialFocusTimerState,
+  FOCUS_TIMER_STORAGE_KEY,
+  localStorageFocusLogRepository,
+  pauseTimer,
+  resetTimer,
+  resumeTimer,
+  startTimer,
+  switchMode,
+  syncTimerTick,
+  type FocusMode,
+  type FocusSessionLog,
+  type FocusTimerState,
+  type LinkedFocusBlock,
+} from './lib/focus/timer';
+import { getTodayDateKeyInTimezone } from './lib/habits/streaks';
+import {
   buildRecurringExceptionPayload,
   calculateDailyEnergy,
   expandOccurrences,
@@ -52,7 +73,6 @@ import {
   type QuickAddHistoryItem,
 } from './lib/schedule';
 import type {
-  ActiveFocusSession,
   AppSettings,
   AppTab,
   BlueprintItemSnapshot,
@@ -100,6 +120,25 @@ const COLOR_TO_LEGACY_CATEGORY: Record<string, TaskCategory> = {
   lavender: 'personal',
   coral: 'work',
 };
+
+const TAB_TO_PATH: Record<AppTab, string> = {
+  today: '/',
+  tasks: '/inbox',
+  habits: '/habits',
+  focus: '/focus',
+  review: '/review',
+  alerts: '/settings',
+};
+
+function resolveTabFromPathname(pathname: string): AppTab {
+  const clean = pathname.replace(/\/+$/, '') || '/';
+  if (clean === '/inbox' || clean === '/tasks') return 'tasks';
+  if (clean === '/habits') return 'habits';
+  if (clean === '/focus') return 'focus';
+  if (clean === '/review') return 'review';
+  if (clean === '/settings' || clean === '/alerts') return 'alerts';
+  return 'today';
+}
 
 export function App() {
   const initialSeed = useMemo(() => createSeedData(), []);
@@ -154,13 +193,8 @@ export function App() {
   };
 
   const [activeTab, setActiveTab] = useState<AppTab>(() => {
-    if (
-      typeof window !== 'undefined' &&
-      window.location.pathname.replace(/\/+$/, '') === '/settings'
-    ) {
-      return 'alerts';
-    }
-    return 'today';
+    if (typeof window === 'undefined') return 'today';
+    return resolveTabFromPathname(window.location.pathname);
   });
   const [googleNotice, setGoogleNotice] = useState<string | null>(() => {
     if (typeof window === 'undefined') return null;
@@ -174,12 +208,21 @@ export function App() {
   });
   const [selectedDateKey, setSelectedDateKey] = useState<string>(() => toDateKey());
   const [sheetTask, setSheetTask] = useState<Partial<Task> | null>(null);
-  const [editingHabit, setEditingHabit] = useState<Habit | null>(null);
+  const [editingHabit, setEditingHabit] = useState<Partial<Habit> | null>(null);
   const [isDateJumpOpen, setIsDateJumpOpen] = useState(false);
   const [isBlueprintOpen, setIsBlueprintOpen] = useState(false);
   const [isReplanOpen, setIsReplanOpen] = useState(false);
   const [isAIIntakeOpen, setIsAIIntakeOpen] = useState(false);
-  const [focusSession, setFocusSession] = useState<ActiveFocusSession | null>(null);
+  const [focusTimer, setFocusTimer] = usePersistentState<FocusTimerState>(
+    FOCUS_TIMER_STORAGE_KEY,
+    createInitialFocusTimerState(toDateKey(), 25)
+  );
+  const [focusLogs, setFocusLogs] = useState<FocusSessionLog[]>(() =>
+    localStorageFocusLogRepository.listLogs()
+  );
+  const [isOnline, setIsOnline] = useState<boolean>(() =>
+    typeof navigator !== 'undefined' ? navigator.onLine !== false : true
+  );
   const [activeReminders, setActiveReminders] = useState<DueReminder[]>([]);
   const [undoToast, setUndoToast] = useState<UndoToastItem | null>(null);
   const [lastScheduledEndByDate, setLastScheduledEndByDate] = useState<
@@ -232,23 +275,92 @@ export function App() {
     }, 5000);
   }, []);
 
-  const isFocusRunning = Boolean(focusSession?.running);
+  const navigateTab = useCallback((nextTab: AppTab) => {
+    setActiveTab(nextTab);
+    if (typeof window !== 'undefined') {
+      const targetPath = TAB_TO_PATH[nextTab] || '/';
+      if (window.location.pathname !== targetPath) {
+        window.history.pushState(null, '', targetPath);
+      }
+    }
+  }, []);
 
-  // Focus countdown timer
+  useEffect(() => {
+    const onPopState = () => {
+      setActiveTab(resolveTabFromPathname(window.location.pathname));
+    };
+    const onOnline = () => setIsOnline(true);
+    const onOffline = () => setIsOnline(false);
+    window.addEventListener('popstate', onPopState);
+    window.addEventListener('online', onOnline);
+    window.addEventListener('offline', onOffline);
+    return () => {
+      window.removeEventListener('popstate', onPopState);
+      window.removeEventListener('online', onOnline);
+      window.removeEventListener('offline', onOffline);
+    };
+  }, []);
+
+  const todayKey = useMemo(
+    () => (timezone ? getTodayDateKeyInTimezone(timezone) : toDateKey()),
+    [timezone]
+  );
+
+  const isFocusRunning = focusTimer.status === 'running';
+
+  const appendCompletedFocusLog = useCallback(
+    (snapshot: FocusTimerState) => {
+      const mins = Math.max(1, Math.round(snapshot.totalDurationMs / 60_000));
+      const log: FocusSessionLog = {
+        id: makeId('focus'),
+        blockId: snapshot.linkedBlock?.id ?? null,
+        blockTitle: snapshot.linkedBlock?.title ?? null,
+        mode: snapshot.mode,
+        durationMinutes: mins,
+        completedAt: new Date().toISOString(),
+        dateKey: todayKey,
+      };
+      localStorageFocusLogRepository.appendLog(log);
+      setFocusLogs(localStorageFocusLogRepository.listLogs());
+    },
+    [todayKey]
+  );
+
+  // Drift-resistant wall-clock focus completion watcher (with visibilitychange catch-up)
   useEffect(() => {
     if (!isFocusRunning) return;
-    const timer = window.setInterval(() => {
-      setFocusSession((prev) => {
-        if (!prev || !prev.running) return prev;
-        if (prev.remainingSeconds <= 1) {
+    const checkCompletion = () => {
+      setFocusTimer((prev) => {
+        const { nextState, justCompleted } = syncTimerTick(
+          prev,
+          Date.now(),
+          todayKey
+        );
+        if (justCompleted) {
           if (settings.soundEnabled) playGentleChime();
-          return { ...prev, remainingSeconds: 0, running: false };
+          queueMicrotask(() => appendCompletedFocusLog(nextState));
         }
-        return { ...prev, remainingSeconds: prev.remainingSeconds - 1 };
+        return justCompleted ? nextState : prev;
       });
-    }, 1000);
-    return () => window.clearInterval(timer);
-  }, [isFocusRunning, settings.soundEnabled]);
+    };
+
+    checkCompletion();
+    const interval = window.setInterval(checkCompletion, 500);
+    const onVis = () => {
+      if (document.visibilityState === 'visible') checkCompletion();
+    };
+    window.addEventListener('visibilitychange', onVis);
+    return () => {
+      window.clearInterval(interval);
+      window.removeEventListener('visibilitychange', onVis);
+    };
+  }, [
+    isFocusRunning,
+    todayKey,
+    settings.soundEnabled,
+    setFocusTimer,
+    appendCompletedFocusLog,
+  ]);
 
   // Background reminder checker
   useEffect(() => {
@@ -292,7 +404,6 @@ export function App() {
     return () => window.clearInterval(interval);
   }, [tasks, habits, settings.soundEnabled]);
 
-  const todayKey = toDateKey();
   const monthYear = useMemo(
     () => formatMonthYear(selectedDateKey),
     [selectedDateKey]
@@ -767,7 +878,9 @@ export function App() {
       showUndoToast('Deleted block', () => setTasks(prevSnapshot));
     }
 
-    if (focusSession?.taskId === taskId) setFocusSession(null);
+    if (focusTimer.linkedBlock?.id === taskId) {
+      setFocusTimer((prev) => ({ ...prev, linkedBlock: null }));
+    }
     setSheetTask(null);
   };
 
@@ -1265,12 +1378,21 @@ export function App() {
     setHabits((prev) => [...prev, created]);
   };
 
-  const handleSaveHabit = (updated: Habit) => {
-    setHabits((prev) => prev.map((h) => (h.id === updated.id ? updated : h)));
+  const handleSaveHabit = (saved: Habit) => {
+    setHabits((prev) => {
+      const exists = prev.some((h) => h.id === saved.id);
+      if (exists) {
+        return prev.map((h) => (h.id === saved.id ? saved : h));
+      }
+      return [...prev, saved];
+    });
     setEditingHabit(null);
   };
 
   const handleToggleHabitDate = (habitId: string, dateKey: string) => {
+    const prevSnapshot = habits;
+    const target = habits.find((h) => h.id === habitId);
+    const wasDone = target?.completedDates.includes(dateKey) ?? false;
     setHabits((prev) =>
       prev.map((h) =>
         h.id === habitId
@@ -1278,6 +1400,12 @@ export function App() {
           : h
       )
     );
+    if (target) {
+      showUndoToast(
+        wasDone ? `Unchecked "${target.title}"` : `Checked in "${target.title}"`,
+        () => setHabits(prevSnapshot)
+      );
+    }
   };
 
   const handleDeleteHabit = (habitId: string) => {
@@ -1287,14 +1415,76 @@ export function App() {
 
   // Focus handlers
   const handleStartFocus = (task: Task) => {
-    const secs = Math.max(15, task.durationMinutes) * 60;
-    setFocusSession({
-      taskId: task.id,
-      taskTitle: task.title,
-      totalSeconds: secs,
-      remainingSeconds: secs,
-      running: true,
+    const preset = Math.max(15, Math.min(90, Math.round(task.durationMinutes || 25)));
+    setFocusTimer((prev) =>
+      startTimer(
+        switchMode(prev, 'focus', preset),
+        Date.now(),
+        {
+          id: task.id,
+          title: task.title,
+          iconKey: task.iconKey,
+          colorToken: task.colorToken,
+          durationMinutes: task.durationMinutes,
+        },
+        preset
+      )
+    );
+    navigateTab('focus');
+  };
+
+  const handleStartFocusOccurrence = useCallback(
+    (occ: ExpandedOccurrence) => {
+      const preset = Math.max(15, Math.min(90, Math.round(occ.durationMinutes || 25)));
+      setFocusTimer((prev) =>
+        startTimer(
+          switchMode(prev, 'focus', preset),
+          Date.now(),
+          {
+            id: occ.sourceId,
+            title: occ.title,
+            iconKey: occ.iconKey,
+            colorToken: occ.colorToken,
+            durationMinutes: occ.durationMinutes,
+          },
+          preset
+        )
+      );
+      navigateTab('focus');
+    },
+    [setFocusTimer, navigateTab]
+  );
+
+  const handleFocusStartOrResume = () => {
+    setFocusTimer((prev) =>
+      prev.status === 'paused'
+        ? resumeTimer(prev, Date.now())
+        : startTimer(prev, Date.now())
+    );
+  };
+
+  const handleFocusPause = () => {
+    setFocusTimer((prev) => pauseTimer(prev, Date.now()));
+  };
+
+  const handleFocusReset = () => {
+    setFocusTimer((prev) => resetTimer(prev));
+  };
+
+  const handleFocusCompleteOrSkip = () => {
+    setFocusTimer((prev) => {
+      const completed = completeTimer(prev, todayKey);
+      queueMicrotask(() => appendCompletedFocusLog(completed));
+      return completed;
     });
+  };
+
+  const handleFocusSwitchMode = (mode: FocusMode, minutes?: number) => {
+    setFocusTimer((prev) => switchMode(prev, mode, minutes));
+  };
+
+  const handleSelectFocusBlock = (block: LinkedFocusBlock | null) => {
+    setFocusTimer((prev) => ({ ...prev, linkedBlock: block }));
   };
 
   // Notification & Reminder handlers
@@ -1402,12 +1592,24 @@ export function App() {
       ? 'Inbox'
       : activeTab === 'habits'
         ? 'Habits'
-        : activeTab === 'alerts'
-          ? 'Settings'
-          : null;
+        : activeTab === 'focus'
+          ? 'Focus'
+          : activeTab === 'review'
+            ? 'Review'
+            : activeTab === 'alerts'
+              ? 'Settings'
+              : null;
+
+  const hasMiniTimer =
+    activeTab !== 'focus' &&
+    (focusTimer.status === 'running' || focusTimer.status === 'paused');
 
   return (
-    <div className={`app-shell ${activeTab === 'today' ? 'desktop-split-enabled' : ''}`}>
+    <div
+      className={`app-shell ${activeTab === 'today' ? 'desktop-split-enabled' : ''} ${
+        hasMiniTimer ? 'has-mini-timer' : ''
+      }`}
+    >
       <ReminderToast
         reminders={activeReminders}
         onComplete={handleReminderComplete}
@@ -1440,7 +1642,7 @@ export function App() {
                   className="today-pill-btn"
                   onClick={() => {
                     setSelectedDateKey(todayKey);
-                    setActiveTab('today');
+                    navigateTab('today');
                   }}
                 >
                   Today
@@ -1454,6 +1656,22 @@ export function App() {
               >
                 <Sparkles size={13} strokeWidth={1.75} />
                 <span>AI</span>
+              </button>
+              <button
+                type="button"
+                className={`header-icon-btn ${activeTab === 'focus' ? 'active' : ''}`}
+                aria-label="Open Focus Timer"
+                onClick={() => navigateTab('focus')}
+              >
+                <Timer size={17} strokeWidth={1.75} />
+              </button>
+              <button
+                type="button"
+                className={`header-icon-btn ${activeTab === 'review' ? 'active' : ''}`}
+                aria-label="Open Weekly Review"
+                onClick={() => navigateTab('review')}
+              >
+                <BarChart2 size={17} strokeWidth={1.75} />
               </button>
               {activeTab === 'today' && (
                 <button
@@ -1470,13 +1688,19 @@ export function App() {
                   type="button"
                   className="header-icon-btn"
                   aria-label="Open alerts and settings"
-                  onClick={() => setActiveTab('alerts')}
+                  onClick={() => navigateTab('alerts')}
                 >
                   <SlidersHorizontal size={17} strokeWidth={1.75} />
                 </button>
               )}
             </div>
           </div>
+
+          {!isOnline && (
+            <div className="offline-banner" role="status">
+              Offline — viewing cached view
+            </div>
+          )}
 
           {activeTab === 'today' && (
             <div
@@ -1548,35 +1772,6 @@ export function App() {
           )}
         </header>
 
-        {focusSession && (
-          <div style={{ padding: '12px 16px 0' }}>
-            <FocusBanner
-              session={focusSession}
-              onTogglePause={() =>
-                setFocusSession((prev) =>
-                  prev ? { ...prev, running: !prev.running } : null
-                )
-              }
-              onAddFiveMinutes={() =>
-                setFocusSession((prev) =>
-                  prev
-                    ? {
-                        ...prev,
-                        totalSeconds: prev.totalSeconds + 300,
-                        remainingSeconds: prev.remainingSeconds + 300,
-                      }
-                    : null
-                )
-              }
-              onCompleteTask={() => {
-                handleToggleTask(focusSession.taskId);
-                setFocusSession(null);
-              }}
-              onStop={() => setFocusSession(null)}
-            />
-          </div>
-        )}
-
         {activeTab === 'today' && (
           <div className="desktop-split-layout">
             <div className="desktop-split-main">
@@ -1617,6 +1812,7 @@ export function App() {
                 onAutoScheduleTask={handleAutoScheduleTask}
                 onOpenReplan={() => setIsReplanOpen(true)}
                 onRequestCreate={handleRequestCreate}
+                onStartFocus={handleStartFocusOccurrence}
               />
             </div>
 
@@ -1647,10 +1843,47 @@ export function App() {
         {activeTab === 'habits' && (
           <HabitsView
             habits={habits}
+            timezone={timezone}
             onAddHabit={handleAddHabit}
+            onOpenNewHabitSheet={() => setEditingHabit({})}
             onEditHabit={(habit) => setEditingHabit(habit)}
             onToggleHabitDate={handleToggleHabitDate}
             onDeleteHabit={handleDeleteHabit}
+          />
+        )}
+
+        {activeTab === 'focus' && (
+          <FocusView
+            timerState={focusTimer}
+            todayTasks={dayTasks}
+            soundEnabled={settings.soundEnabled}
+            onStartOrResume={handleFocusStartOrResume}
+            onPause={handleFocusPause}
+            onReset={handleFocusReset}
+            onCompleteOrSkip={handleFocusCompleteOrSkip}
+            onSwitchMode={handleFocusSwitchMode}
+            onSelectBlock={handleSelectFocusBlock}
+            onMarkBlockDone={(taskId) => {
+              handleToggleTask(taskId);
+              setFocusTimer((prev) => ({ ...prev, linkedBlock: null }));
+            }}
+            onToggleSound={() =>
+              setSettings((prev) => ({ ...prev, soundEnabled: !prev.soundEnabled }))
+            }
+          />
+        )}
+
+        {activeTab === 'review' && (
+          <WeeklyReviewView
+            selectedDateKey={selectedDateKey}
+            todayKey={todayKey}
+            timezone={timezone}
+            scheduledItems={scheduledItems}
+            habits={habits}
+            focusLogs={focusLogs}
+            energySettings={energySettings}
+            onOpenReplan={() => setIsReplanOpen(true)}
+            onOpenHabits={() => navigateTab('habits')}
           />
         )}
 
@@ -1685,6 +1918,18 @@ export function App() {
 
       <UndoToast toast={undoToast} onDismiss={() => setUndoToast(null)} />
 
+      {activeTab !== 'focus' && (
+        <MiniTimerBar
+          timerState={focusTimer}
+          onOpenFocus={() => navigateTab('focus')}
+          onTogglePauseResume={() =>
+            focusTimer.status === 'running'
+              ? handleFocusPause()
+              : handleFocusStartOrResume()
+          }
+        />
+      )}
+
       {/* Floating Frosted Pill Bottom Navigation + Detached Sky FAB */}
       <div className="bottom-dock">
         <div className="bottom-dock-inner">
@@ -1692,7 +1937,7 @@ export function App() {
             <button
               type="button"
               className={`nav-tab ${activeTab === 'today' ? 'active' : ''}`}
-              onClick={() => setActiveTab('today')}
+              onClick={() => navigateTab('today')}
             >
               <CalendarDays size={19} strokeWidth={1.75} />
               <span>Today</span>
@@ -1701,7 +1946,7 @@ export function App() {
             <button
               type="button"
               className={`nav-tab ${activeTab === 'tasks' ? 'active' : ''}`}
-              onClick={() => setActiveTab('tasks')}
+              onClick={() => navigateTab('tasks')}
             >
               <CheckSquare size={19} strokeWidth={1.75} />
               <span>Tasks</span>
@@ -1710,7 +1955,7 @@ export function App() {
             <button
               type="button"
               className={`nav-tab ${activeTab === 'habits' ? 'active' : ''}`}
-              onClick={() => setActiveTab('habits')}
+              onClick={() => navigateTab('habits')}
             >
               <Flame size={19} strokeWidth={1.75} />
               <span>Habits</span>
@@ -1720,7 +1965,7 @@ export function App() {
             <button
               type="button"
               className={`nav-tab ${activeTab === 'alerts' ? 'active' : ''}`}
-              onClick={() => setActiveTab('alerts')}
+              onClick={() => navigateTab('alerts')}
             >
               <Bell size={19} strokeWidth={1.75} />
               <span>Alerts</span>

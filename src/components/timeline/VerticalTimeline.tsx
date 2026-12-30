@@ -4,6 +4,7 @@ import {
   CalendarPlus,
   Check,
   GripVertical,
+  Play,
   Plus,
   Repeat2,
   RotateCcw,
@@ -52,6 +53,7 @@ interface VerticalTimelineProps {
   onAutoScheduleTask: (taskId: string) => void;
   onOpenReplan: () => void;
   onRequestCreate: (payload: CreateRequestPayload) => void;
+  onStartFocus?: (occ: ExpandedOccurrence) => void;
 }
 
 interface DragInteraction {
@@ -90,6 +92,7 @@ export function VerticalTimeline({
   onAutoScheduleTask,
   onOpenReplan,
   onRequestCreate,
+  onStartFocus,
 }: VerticalTimelineProps) {
   const isToday = selectedDateKey === todayKey;
   const gridRef = useRef<HTMLDivElement | null>(null);
@@ -763,8 +766,23 @@ export function VerticalTimeline({
                     )}
                 </div>
 
-                {/* Dedicated Drag Grip + 44x44 Check Ring */}
+                {/* Dedicated Drag Grip + Focus Trigger + 44x44 Check Ring */}
                 <div className="vtl-right-actions">
+                  {progress.isActive && !occ.completed && !isMultiCol && onStartFocus && (
+                    <button
+                      type="button"
+                      className="vtl-focus-btn"
+                      aria-label={`Focus on ${occ.title}`}
+                      title="Focus"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        onStartFocus(occ);
+                      }}
+                    >
+                      <Play size={12} strokeWidth={2} />
+                    </button>
+                  )}
+
                   {!isMultiCol && (
                     <span
                       className="vtl-drag-grip"

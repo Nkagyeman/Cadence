@@ -11,6 +11,7 @@ import {
   RotateCw,
   Share,
   Smartphone,
+  Sparkles,
   Trash2,
   Upload,
   Volume2,
@@ -523,6 +524,21 @@ export function AlertsView({
   const shortcutIngestUrl =
     revealedShortcut?.httpsUrl || `${appOrigin}/api/ingest/shortcut`;
   const shortcutTodayUrl = `${appOrigin}/api/ingest/shortcut/today`;
+  const mcpEndpointUrl = `${appOrigin}/api/mcp`;
+  const mcpConfigSnippet = JSON.stringify(
+    {
+      mcpServers: {
+        cadence: {
+          serverUrl: mcpEndpointUrl,
+          headers: {
+            Authorization: 'Bearer <YOUR_TOKEN>',
+          },
+        },
+      },
+    },
+    null,
+    2
+  );
   const shortcutBodySnippet = JSON.stringify(
     {
       title: 'Pay electricity bill 18:00 15m',
@@ -1065,6 +1081,56 @@ export function AlertsView({
             <pre className="settings-code-pre">{shortcutBodySnippet}</pre>
           </div>
         )}
+      </section>
+
+      {/* 4b. AI Assistant / MCP */}
+      <section className="settings-section" aria-labelledby="settings-mcp-heading">
+        <div className="settings-section-kicker" id="settings-mcp-heading">
+          AI Assistant / MCP
+        </div>
+
+        <div className="settings-row">
+          <div className="settings-row-main">
+            <div className="settings-row-icon">
+              <Sparkles size={17} strokeWidth={1.75} />
+            </div>
+            <div>
+              <div className="settings-row-title">Streamable HTTP MCP Server</div>
+              <div className="settings-row-sub">
+                Reuses your active iOS Shortcuts bearer token to read today&apos;s schedule,
+                inspect Inbox, create tasks, and complete blocks from Antigravity.
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div className="settings-copy-row">
+          <code className="settings-code-line">{mcpEndpointUrl}</code>
+          <button
+            type="button"
+            className="subtle-pill-btn"
+            onClick={() => handleCopy('mcp-url', mcpEndpointUrl)}
+          >
+            {copiedKey === 'mcp-url' ? (
+              <Check size={13} strokeWidth={1.75} />
+            ) : (
+              <Copy size={13} strokeWidth={1.75} />
+            )}
+            <span>{copiedKey === 'mcp-url' ? 'Copied' : 'Endpoint'}</span>
+          </button>
+        </div>
+
+        <div className="settings-snippet-head">
+          <span>Antigravity MCP JSON</span>
+          <button
+            type="button"
+            className="settings-text-btn"
+            onClick={() => handleCopy('mcp-json', mcpConfigSnippet)}
+          >
+            {copiedKey === 'mcp-json' ? 'Copied JSON' : 'Copy Antigravity MCP JSON'}
+          </button>
+        </div>
+        <pre className="settings-code-pre">{mcpConfigSnippet}</pre>
       </section>
 
       {/* 5. Preferences & Backup */}

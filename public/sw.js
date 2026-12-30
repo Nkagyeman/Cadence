@@ -56,10 +56,39 @@ self.addEventListener('fetch', (event) => {
             (await caches.match('/'));
           return (
             cached ||
-            new Response('Offline — reconnect to load Cadence.', {
-              status: 503,
-              headers: { 'Content-Type': 'text/plain; charset=utf-8' },
-            })
+            new Response(
+              `<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover" />
+  <meta name="theme-color" content="#FFFFFF" />
+  <title>Cadence — Offline</title>
+  <style>
+    body{margin:0;min-height:100dvh;background:#FFFFFF;color:#10202C;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;display:flex;align-items:center;justify-content:center;padding:24px;text-align:center;}
+    .box{max-width:340px;}
+    .mark{width:14px;height:44px;margin:0 auto 20px;border-left:2px solid #DCEAF4;position:relative;}
+    .dot1{width:10px;height:10px;border-radius:999px;background:#38A3E0;position:absolute;left:-6px;top:4px;}
+    .dot2{width:10px;height:10px;border-radius:999px;background:#8CCDF1;position:absolute;left:-6px;bottom:6px;}
+    h1{font-size:19px;font-weight:700;margin:0 0 8px;letter-spacing:-0.02em;}
+    p{font-size:14px;line-height:1.5;color:#5B7384;margin:0 0 18px;}
+    button{background:#38A3E0;color:#FFFFFF;border:none;border-radius:999px;padding:10px 20px;font-size:15px;font-weight:600;cursor:pointer;}
+  </style>
+</head>
+<body>
+  <div class="box">
+    <div class="mark"><span class="dot1"></span><span class="dot2"></span></div>
+    <h1>You&apos;re offline</h1>
+    <p>Cadence couldn&apos;t reach the network right now. Reconnect to load your schedule.</p>
+    <button onclick="location.reload()">Try again</button>
+  </div>
+</body>
+</html>`,
+              {
+                status: 503,
+                headers: { 'Content-Type': 'text/html; charset=utf-8' },
+              }
+            )
           );
         })
     );

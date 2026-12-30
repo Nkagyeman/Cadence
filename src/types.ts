@@ -62,6 +62,8 @@ export interface Habit {
   completedDates: string[];
   createdAt: string;
   rrule?: string | null;
+  /** Optional weekday schedule (0=Sun..6=Sat); omitted or empty means daily */
+  weekdays?: number[] | null;
   timezone?: string;
   energyLevel?: EnergyLevel;
   colorToken?: CategoryColorToken;
@@ -93,7 +95,7 @@ export interface ActiveFocusSession {
   running: boolean;
 }
 
-export type AppTab = 'today' | 'tasks' | 'habits' | 'alerts';
+export type AppTab = 'today' | 'tasks' | 'habits' | 'focus' | 'review' | 'alerts';
 
 export interface DueReminder {
   key: string;

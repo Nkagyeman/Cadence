@@ -281,7 +281,17 @@ export function toScheduledItemsFromState(
     const duration = habit.durationMinutes ?? 30;
     const hhmm = minutesToHHMM(habit.targetTimeMinutes);
 
-    // Master daily recurring habit
+    const byDayRrule =
+      Array.isArray(habit.weekdays) &&
+      habit.weekdays.length > 0 &&
+      habit.weekdays.length < 7
+        ? `FREQ=WEEKLY;BYDAY=${habit.weekdays
+            .map((d) => ['SU', 'MO', 'TU', 'WE', 'TH', 'FR', 'SA'][d])
+            .filter(Boolean)
+            .join(',')}`
+        : null;
+
+    // Master recurring habit
     items.push({
       id: `habit:${habit.id}`,
       title: habit.title,
@@ -289,7 +299,7 @@ export function toScheduledItemsFromState(
       dtstartLocal,
       timezone: tz,
       durationMinutes: duration,
-      rrule: habit.rrule || 'FREQ=DAILY',
+      rrule: habit.rrule || byDayRrule || 'FREQ=DAILY',
       energyLevel: habit.energyLevel ?? 1,
       iconKey: habit.iconKey ?? null,
       colorToken,

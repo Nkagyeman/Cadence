@@ -290,7 +290,7 @@ export function TasksView({
                         {doneSub}/{totalSub}
                       </span>
                     )}
-                    {task.scheduledDate && task.startMinutes !== null && !task.isAllDay && (
+                    {task.scheduledDate && !task.isAllDay && task.startMinutes !== null && (
                       <span
                         style={{
                           display: 'inline-flex',
@@ -306,8 +306,19 @@ export function TasksView({
                       </span>
                     )}
                     {task.isAllDay && (
-                      <span style={{ color: 'var(--sky-deep)', fontWeight: 500 }}>
-                        All-day
+                      <span
+                        style={{
+                          display: 'inline-flex',
+                          alignItems: 'center',
+                          gap: 4,
+                          color: 'var(--sky-deep)',
+                          fontWeight: 500,
+                        }}
+                      >
+                        <Calendar size={11} strokeWidth={1.75} />
+                        {task.scheduledDate && task.scheduledDate !== todayKey
+                          ? `${task.scheduledDate} · All-day`
+                          : 'All-day'}
                       </span>
                     )}
                   </div>

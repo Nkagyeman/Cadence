@@ -35,6 +35,7 @@ interface IntakeRequestBody {
   imageDataUrl?: string;
   mimeType?: string;
   baseDate?: string;
+  defaultDate?: string;
   timezone?: string;
   busyRanges?: Array<{ date: string; start: string; end: string; title: string }>;
 }
@@ -91,9 +92,14 @@ function buildSystemPrompt(body: IntakeRequestBody): string {
 
   return [
     'You extract structured daily schedule tasks from user text, voice transcripts, or calendar/notes screenshots.',
-    `Current local date: ${body.baseDate || '2026-12-30'}.`,
+    `Today's local date: ${body.baseDate || '2026-12-30'}.`,
+    body.defaultDate && body.defaultDate !== body.baseDate
+      ? `Currently viewed date (use when no date is specified): ${body.defaultDate}.`
+      : '',
     `User IANA timezone: ${body.timezone || 'UTC'}.`,
     busySummary ? `Existing busy blocks (avoid overlaps when picking times):\n${busySummary}` : '',
+    'Resolve relative dates ("in two days", "next week", "2 weeks from now", "tomorrow"), named holidays ("New Years" -> Jan 1, "New Year\'s Eve" -> Dec 31, "Christmas" -> Dec 25), and calendar dates ("Jan 15") accurately forward from today\'s local date.',
+    'When a date is given without a specific clock time, infer meal/time-of-day context if clear (e.g. lunch -> 12:30 60m, dinner -> 19:00 60m) or set isAllDay: true so the task appears on that future date instead of an undated Inbox.',
     'When the user gives a time range such as "12:30-2:30" or "6-7", infer natural AM/PM end hour when omitted (e.g. 12:30 to 14:30 = 120 durationMinutes) and compute durationMinutes from the full range.',
     'Return ONLY a JSON object: {"drafts": [...]}. Each draft item supports:',
     '{ title, notes, date (YYYY-MM-DD or null), startTime ("HH:MM" 24h or null), durationMinutes (15..720 integer), isAllDay (boolean), rrule (RFC 5545 string without RRULE: prefix or null), energyLevel (-3..2 integer), colorToken ("sky"|"indigo"|"mint"|"amber"|"coral"|"lavender"), iconKey (lucide slug), notificationOffsets (integer minutes array), subtasks (string array) }.',
@@ -232,6 +238,7 @@ export async function handleIntakePost(request: Request): Promise<Response> {
 
   const mode = body.mode ?? 'text';
   const baseDate = body.baseDate || new Date().toISOString().slice(0, 10);
+  const defaultDate = body.defaultDate || baseDate;
   const timezone = body.timezone || 'UTC';
 
   if (mode === 'image') {
@@ -252,7 +259,7 @@ export async function handleIntakePost(request: Request): Promise<Response> {
     try {
       const rawDrafts = await callGemini(geminiKey, body);
       const drafts: SanitizedIntakeDraft[] = sanitizeAiDrafts(rawDrafts, {
-        baseDate,
+        baseDate: defaultDate,
         timezone,
       });
       return Response.json({ mode: 'gemini', drafts });
@@ -263,7 +270,7 @@ export async function handleIntakePost(request: Request): Promise<Response> {
     try {
       const rawDrafts = await callOpenAI(openAiKey, body);
       const drafts: SanitizedIntakeDraft[] = sanitizeAiDrafts(rawDrafts, {
-        baseDate,
+        baseDate: defaultDate,
         timezone,
       });
       return Response.json({ mode: 'openai', drafts });
@@ -281,7 +288,11 @@ export async function handleIntakePost(request: Request): Promise<Response> {
     });
   }
 
-  const parsedLines = parseIntakeLines(body.text || '', { baseDate, timezone });
+  const parsedLines = parseIntakeLines(body.text || '', {
+    baseDate,
+    defaultDate,
+    timezone,
+  });
   const drafts = sanitizeAiDrafts(
     parsedLines.map((p: ParsedQuickAdd) => ({
       title: p.cleanTitle,
@@ -296,7 +307,7 @@ export async function handleIntakePost(request: Request): Promise<Response> {
       notificationOffsets: p.notificationOffsets,
       subtasks: [],
     })),
-    { baseDate, timezone }
+    { baseDate: defaultDate, timezone }
   );
 
   return Response.json({

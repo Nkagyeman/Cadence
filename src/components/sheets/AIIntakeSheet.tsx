@@ -16,12 +16,16 @@ import { sanitizeAiDrafts, type SanitizedIntakeDraft } from '../../lib/ai/saniti
 import {
   COLOR_TOKEN_STYLES,
   describeRRule,
+  expandOccurrences,
+  getDayBoundsUtc,
   getIconComponent,
   minutesToHHMM,
   parseIntakeLines,
   type ExpandedOccurrence,
+  type ScheduledItem,
 } from '../../lib/schedule';
 import {
+  addDays,
   formatDuration,
   fromTimeInputValue,
   parseDateKey,
@@ -32,8 +36,10 @@ import {
 interface AIIntakeSheetProps {
   isOpen: boolean;
   selectedDateKey: string;
+  todayKey?: string;
   timezone: string;
   existingDayOccurrences: ExpandedOccurrence[];
+  allScheduledItems?: ScheduledItem[];
   onClose: () => void;
   onSaveDrafts: (drafts: SanitizedIntakeDraft[]) => void;
 }
@@ -57,9 +63,9 @@ interface EditableDraft extends SanitizedIntakeDraft {
 }
 
 const QUICK_SAMPLE_CHIPS = [
-  'Lunch 12:30-2:30',
+  'Lunch 12:30-2:30 on new years',
+  'Dinner in two days',
   'Gym tomorrow 7am 1h +2',
-  'Daily standup 9:00 15m',
 ];
 
 const DURATION_PILLS: Array<{ value: number; label: string }> = [
@@ -105,13 +111,16 @@ async function compressImageToJpegDataUrl(
   }
 }
 
-function formatShortDate(dateKey: string, selectedDateKey: string): string {
-  if (dateKey === selectedDateKey) return 'Today';
+function formatShortDate(dateKey: string, todayKey: string): string {
+  if (dateKey === todayKey) return 'Today';
+  if (dateKey === addDays(todayKey, 1)) return 'Tomorrow';
   try {
+    const includeYear = dateKey.slice(0, 4) !== todayKey.slice(0, 4);
     return parseDateKey(dateKey).toLocaleDateString('en-GB', {
       weekday: 'short',
       day: 'numeric',
       month: 'short',
+      ...(includeYear ? { year: 'numeric' } : {}),
     });
   } catch {
     return dateKey;
@@ -121,11 +130,14 @@ function formatShortDate(dateKey: string, selectedDateKey: string): string {
 export function AIIntakeSheet({
   isOpen,
   selectedDateKey,
+  todayKey,
   timezone,
   existingDayOccurrences,
+  allScheduledItems,
   onClose,
   onSaveDrafts,
 }: AIIntakeSheetProps) {
+  const anchorToday = todayKey ?? selectedDateKey;
   const [mode, setMode] = useState<IntakeMode>('text');
   const [textInput, setTextInput] = useState('');
   const [voiceTranscript, setVoiceTranscript] = useState('');
@@ -228,13 +240,30 @@ export function AIIntakeSheet({
     }
   };
 
+  const occurrencesByDate = useMemo(() => {
+    const map = new Map<string, ExpandedOccurrence[]>();
+    map.set(selectedDateKey, existingDayOccurrences);
+    if (!allScheduledItems) return map;
+
+    for (const draft of drafts) {
+      if (!draft.date || map.has(draft.date)) continue;
+      const bounds = getDayBoundsUtc(draft.date, timezone);
+      map.set(
+        draft.date,
+        expandOccurrences(allScheduledItems, bounds.startAt, bounds.endAt, timezone)
+      );
+    }
+    return map;
+  }, [allScheduledItems, drafts, existingDayOccurrences, selectedDateKey, timezone]);
+
   const doesDraftOverlap = (draft: EditableDraft): boolean => {
-    if (draft.isAllDay || draft.startTime === null || draft.date !== selectedDateKey) {
+    if (draft.isAllDay || draft.startTime === null || !draft.date) {
       return false;
     }
+    const dayOccs = occurrencesByDate.get(draft.date) ?? [];
     const dStart = draft.startTime;
     const dEnd = dStart + draft.durationMinutes;
-    return existingDayOccurrences.some((occ) => {
+    return dayOccs.some((occ) => {
       if (occ.isAllDay) return false;
       const occStart =
         Number(occ.localStart.slice(11, 13)) * 60 +
@@ -272,7 +301,8 @@ export function AIIntakeSheet({
           text: mode === 'image' ? undefined : activeText,
           imageDataUrl: mode === 'image' ? imagePreview : undefined,
           mimeType: mode === 'image' ? imageMime : undefined,
-          baseDate: selectedDateKey,
+          baseDate: anchorToday,
+          defaultDate: selectedDateKey,
           timezone,
           busyRanges,
         }),
@@ -307,7 +337,8 @@ export function AIIntakeSheet({
         );
       } else {
         const localLines = parseIntakeLines(activeText, {
-          baseDate: selectedDateKey,
+          baseDate: anchorToday,
+          defaultDate: selectedDateKey,
           timezone,
         });
         const sanitized = sanitizeAiDrafts(
@@ -579,10 +610,12 @@ export function AIIntakeSheet({
                     : null;
 
                 const scheduleSummary = draft.isAllDay
-                  ? `${formatShortDate(draft.date ?? selectedDateKey, selectedDateKey)} · All-Day`
+                  ? `${formatShortDate(draft.date ?? selectedDateKey, anchorToday)} · All-Day`
                   : draft.startTime !== null && endMin !== null
-                    ? `${formatShortDate(draft.date ?? selectedDateKey, selectedDateKey)} · ${minutesToHHMM(draft.startTime)}–${minutesToHHMM(endMin)} (${formatDuration(draft.durationMinutes)})`
-                    : `Inbox · ${formatDuration(draft.durationMinutes)}`;
+                    ? `${formatShortDate(draft.date ?? selectedDateKey, anchorToday)} · ${minutesToHHMM(draft.startTime)}–${minutesToHHMM(endMin)} (${formatDuration(draft.durationMinutes)})`
+                    : draft.date
+                      ? `${formatShortDate(draft.date, anchorToday)} · ${formatDuration(draft.durationMinutes)}`
+                      : `Inbox · ${formatDuration(draft.durationMinutes)}`;
 
                 return (
                   <div

@@ -1111,7 +1111,9 @@ export function App() {
       );
       slot = findNextOpenSlot(
         dateBlocks,
-        Math.max(minStart, getMinutesSinceMidnight() + 15),
+        targetDate === todayKey
+          ? Math.max(minStart, getMinutesSinceMidnight() + 15)
+          : minStart,
         parsed.durationMinutes ?? 30,
         minStart,
         maxEnd,
@@ -1360,9 +1362,39 @@ export function App() {
         recordChainedEnd(c.scheduledDate, c.startMinutes, c.durationMinutes, false);
       }
     }
+    const scheduledDates = Array.from(
+      new Set(created.map((c) => c.scheduledDate).filter((d): d is string => Boolean(d)))
+    ).sort();
+    const prevDate = selectedDateKey;
+    if (scheduledDates.length === 1 && scheduledDates[0] !== selectedDateKey) {
+      setSelectedDateKey(scheduledDates[0]);
+    } else if (scheduledDates.length > 1 && !scheduledDates.includes(selectedDateKey)) {
+      setSelectedDateKey(scheduledDates[0]);
+    }
+    if (scheduledDates.length > 0 && activeTab !== 'today') {
+      navigateTab('today');
+    }
+
+    const formattedTarget =
+      scheduledDates.length === 1 && scheduledDates[0] !== prevDate
+        ? parseDateKey(scheduledDates[0]).toLocaleDateString('en-GB', {
+            weekday: 'short',
+            day: 'numeric',
+            month: 'short',
+            ...(scheduledDates[0].slice(0, 4) !== prevDate.slice(0, 4)
+              ? { year: 'numeric' }
+              : {}),
+          })
+        : null;
+
     showUndoToast(
-      `Added ${created.length} ${created.length === 1 ? 'task' : 'tasks'}`,
-      () => setTasks(prevSnapshot)
+      formattedTarget
+        ? `Added ${created.length} ${created.length === 1 ? 'task' : 'tasks'} · ${formattedTarget}`
+        : `Added ${created.length} ${created.length === 1 ? 'task' : 'tasks'}`,
+      () => {
+        setTasks(prevSnapshot);
+        setSelectedDateKey(prevDate);
+      }
     );
   };
 
@@ -2065,8 +2097,10 @@ export function App() {
       <AIIntakeSheet
         isOpen={isAIIntakeOpen}
         selectedDateKey={selectedDateKey}
+        todayKey={todayKey}
         timezone={timezone}
         existingDayOccurrences={dayOccurrences}
+        allScheduledItems={scheduledItems}
         onClose={() => setIsAIIntakeOpen(false)}
         onSaveDrafts={handleSaveAIDrafts}
       />

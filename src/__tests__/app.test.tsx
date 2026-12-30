@@ -108,4 +108,23 @@ describe('Cadence App integration', () => {
     fireEvent.click(screen.getByRole('button', { name: /Test Alert/i }));
     expect(screen.getByText('Test Reminder')).toBeInTheDocument();
   });
+
+  it('schedules AI Intake future-dated tasks onto that future day and switches timeline view there', async () => {
+    render(<App />);
+
+    fireEvent.click(screen.getByLabelText('Open AI Intake'));
+    const input = screen.getByLabelText('Brain dump text');
+    fireEvent.change(input, { target: { value: 'Lunch 12:30-2:30 on new years' } });
+
+    fireEvent.click(screen.getByRole('button', { name: /Preview Tasks/i }));
+
+    await screen.findByText(/Add 1 Task/i);
+    expect(screen.getByLabelText('Draft title')).toHaveValue('Lunch');
+    expect(screen.getByText(/Fri, 1 Jan 2027 · 12:30–14:30 \(2h\)/i)).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: /Add 1 Task/i }));
+
+    expect(screen.getByText(/Added 1 task · Fri, 1 Jan 2027/i)).toBeInTheDocument();
+    expect(screen.getByText('Lunch')).toBeInTheDocument();
+  });
 });

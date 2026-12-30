@@ -107,6 +107,62 @@ describe('Turn 4 Quick-Add Parser & Smart Suggestions', () => {
     expect(lines[2].cleanTitle).toBe('Buy groceries');
     expect(lines[2].colorToken).toBe('amber');
   });
+
+  it('resolves holidays, relative offsets with word numbers, calendar dates, and multi-clause phrases', () => {
+    const ny = parseQuickAdd('Lunch 12:30-2:30 on new years', opts);
+    expect(ny.cleanTitle).toBe('Lunch');
+    expect(ny.date).toBe('2027-01-01');
+    expect(ny.startTime).toBe(12 * 60 + 30);
+    expect(ny.endTime).toBe(14 * 60 + 30);
+    expect(ny.durationMinutes).toBe(120);
+
+    const twoDays = parseQuickAdd('lunch in two days', opts);
+    expect(twoDays.cleanTitle).toBe('lunch');
+    expect(twoDays.date).toBe('2027-01-01');
+    expect(twoDays.startTime).toBe(12 * 60 + 30);
+    expect(twoDays.durationMinutes).toBe(60);
+
+    const nye = parseQuickAdd("Dinner on new year's eve", opts);
+    expect(nye.cleanTitle).toBe('Dinner');
+    expect(nye.date).toBe('2026-12-31');
+    expect(nye.startTime).toBe(19 * 60);
+
+    const twoWeeks = parseQuickAdd('Team sync 10:00 in 2 weeks', opts);
+    expect(twoWeeks.cleanTitle).toBe('Team sync');
+    expect(twoWeeks.date).toBe('2027-01-13');
+    expect(twoWeeks.startTime).toBe(10 * 60);
+
+    const calDate = parseQuickAdd('Dentist Jan 15', opts);
+    expect(calDate.cleanTitle).toBe('Dentist');
+    expect(calDate.date).toBe('2027-01-15');
+    expect(calDate.isAllDay).toBe(true);
+
+    const fromNow = parseQuickAdd('Workout 18:00 3 days from now', opts);
+    expect(fromNow.cleanTitle).toBe('Workout');
+    expect(fromNow.date).toBe('2027-01-02');
+    expect(fromNow.startTime).toBe(18 * 60);
+
+    const ordinal = parseQuickAdd('Pay rent on the 1st', opts);
+    expect(ordinal.cleanTitle).toBe('Pay rent');
+    expect(ordinal.date).toBe('2027-01-01');
+    expect(ordinal.isAllDay).toBe(true);
+
+    const clauses = parseIntakeLines(
+      'Lunch 12:30-2:30 on new years, and workout at 5pm in two days',
+      opts
+    );
+    expect(clauses).toHaveLength(2);
+    expect(clauses[0].cleanTitle).toBe('Lunch');
+    expect(clauses[0].date).toBe('2027-01-01');
+    expect(clauses[0].durationMinutes).toBe(120);
+    expect(clauses[1].cleanTitle).toBe('workout');
+    expect(clauses[1].date).toBe('2027-01-01');
+    expect(clauses[1].startTime).toBe(17 * 60);
+
+    const unsplit = parseIntakeLines('Meet Alice, Bob at 3pm', opts);
+    expect(unsplit).toHaveLength(1);
+    expect(unsplit[0].cleanTitle).toBe('Meet Alice, Bob');
+  });
 });
 
 describe('Turn 4 AI Sanitizer & API Fallback', () => {

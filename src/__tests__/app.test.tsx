@@ -1,10 +1,79 @@
 import { fireEvent, render, screen } from '@testing-library/react';
-import { describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import App from '../App';
+import type { Habit, Task } from '../types';
+import { addDays, toDateKey } from '../utils/date';
 
 describe('Cadence App integration', () => {
+  beforeEach(() => {
+    window.localStorage.clear();
+  });
+
+  it('starts completely fresh with zero filler data and strips legacy seed items while keeping real tasks', () => {
+    const today = toDateKey();
+    render(<App />);
+    expect(screen.queryByText('Deep Focus: Project Architecture')).not.toBeInTheDocument();
+    expect(screen.queryByText('Q1 Roadmap Review')).not.toBeInTheDocument();
+    expect(screen.queryByText('Inbox Zero & Client Follow-ups')).not.toBeInTheDocument();
+    expect(screen.queryByText('Pick up groceries for dinner')).not.toBeInTheDocument();
+
+    // Simulate returning browser holding legacy seed items + a real user task
+    window.localStorage.clear();
+    window.localStorage.setItem(
+      'cadence.tasks.v1',
+      JSON.stringify([
+        {
+          id: 'seed-task-1',
+          title: 'Deep Focus: Project Architecture',
+          completed: false,
+          priority: 'high',
+          category: 'deep',
+          scheduledDate: today,
+          startMinutes: 540,
+          durationMinutes: 90,
+          reminderMinutesBefore: 15,
+          createdAt: new Date().toISOString(),
+        },
+        {
+          id: 'user-task-1',
+          title: 'My Real Task',
+          completed: false,
+          priority: 'normal',
+          category: 'work',
+          scheduledDate: today,
+          startMinutes: 600,
+          durationMinutes: 60,
+          reminderMinutesBefore: null,
+          createdAt: new Date().toISOString(),
+        },
+      ])
+    );
+
+    render(<App />);
+    expect(screen.queryByText('Deep Focus: Project Architecture')).not.toBeInTheDocument();
+    expect(screen.getByText('My Real Task')).toBeInTheDocument();
+  });
+
   it('renders VerticalTimeline, EnergyAndAllDayStrip, and drags a block in 15m increments (90px/hr)', () => {
     Element.prototype.setPointerCapture = vi.fn();
+    const today = toDateKey();
+    const sampleTask: Task = {
+      id: 'fixture-task-1',
+      title: 'Deep Focus: Project Architecture',
+      completed: false,
+      priority: 'high',
+      category: 'deep',
+      scheduledDate: today,
+      startMinutes: 9 * 60,
+      durationMinutes: 90,
+      reminderMinutesBefore: 15,
+      energyLevel: -3,
+      iconKey: 'brain',
+      colorToken: 'indigo',
+      createdAt: new Date().toISOString(),
+    };
+    window.localStorage.setItem('cadence.seed_purged.v1', '1');
+    window.localStorage.setItem('cadence.tasks.v1', JSON.stringify([sampleTask]));
 
     render(<App />);
 
@@ -81,6 +150,31 @@ describe('Cadence App integration', () => {
   });
 
   it('increments habit streak when checking off a daily habit', () => {
+    const today = toDateKey();
+    const sampleHabit: Habit = {
+      id: 'fixture-habit-1',
+      title: 'Morning Hydration + Sunlight',
+      category: 'health',
+      targetTimeMinutes: 8 * 60,
+      durationMinutes: 30,
+      reminderEnabled: true,
+      energyLevel: 1,
+      iconKey: 'droplet',
+      colorToken: 'mint',
+      rrule: 'FREQ=DAILY',
+      completedDates: [
+        addDays(today, -6),
+        addDays(today, -5),
+        addDays(today, -4),
+        addDays(today, -3),
+        addDays(today, -2),
+        addDays(today, -1),
+      ],
+      createdAt: new Date().toISOString(),
+    };
+    window.localStorage.setItem('cadence.seed_purged.v1', '1');
+    window.localStorage.setItem('cadence.habits.v1', JSON.stringify([sampleHabit]));
+
     render(<App />);
 
     fireEvent.click(screen.getAllByText('Habits')[0]);

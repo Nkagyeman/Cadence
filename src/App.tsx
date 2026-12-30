@@ -35,7 +35,6 @@ import { EnergyAndAllDayStrip } from './components/timeline/EnergyAndAllDayStrip
 import { VerticalTimeline } from './components/timeline/VerticalTimeline';
 import { UndoToast } from './components/UndoToast';
 import { DEFAULT_SETTINGS } from './constants';
-import { createSeedData } from './data/seed';
 import { usePersistentState } from './hooks/usePersistentState';
 import type { SanitizedIntakeDraft } from './lib/ai/sanitize';
 import {
@@ -140,16 +139,48 @@ function resolveTabFromPathname(pathname: string): AppTab {
   return 'today';
 }
 
+const SEED_PURGE_FLAG = 'cadence.seed_purged.v1';
+
+function purgeLegacySeedStorage(): void {
+  if (typeof window === 'undefined') return;
+  try {
+    if (window.localStorage.getItem(SEED_PURGE_FLAG) === '1') return;
+
+    const rawTasks = window.localStorage.getItem('cadence.tasks.v1');
+    if (rawTasks !== null) {
+      const parsed = JSON.parse(rawTasks);
+      if (Array.isArray(parsed)) {
+        const cleaned = parsed.filter(
+          (item) => !(item && typeof item.id === 'string' && item.id.startsWith('seed-task-'))
+        );
+        window.localStorage.setItem('cadence.tasks.v1', JSON.stringify(cleaned));
+      }
+    }
+
+    const rawHabits = window.localStorage.getItem('cadence.habits.v1');
+    if (rawHabits !== null) {
+      const parsed = JSON.parse(rawHabits);
+      if (Array.isArray(parsed)) {
+        const cleaned = parsed.filter(
+          (item) => !(item && typeof item.id === 'string' && item.id.startsWith('seed-habit-'))
+        );
+        window.localStorage.setItem('cadence.habits.v1', JSON.stringify(cleaned));
+      }
+    }
+
+    window.localStorage.setItem(SEED_PURGE_FLAG, '1');
+  } catch {
+    // Ignore storage read/write restrictions
+  }
+}
+
 export function App() {
-  const initialSeed = useMemo(() => createSeedData(), []);
-  const [tasks, setTasks] = usePersistentState<Task[]>(
-    'cadence.tasks.v1',
-    initialSeed.tasks
-  );
-  const [habits, setHabits] = usePersistentState<Habit[]>(
-    'cadence.habits.v1',
-    initialSeed.habits
-  );
+  const [selectedDateKey, setSelectedDateKey] = useState<string>(() => {
+    purgeLegacySeedStorage();
+    return toDateKey();
+  });
+  const [tasks, setTasks] = usePersistentState<Task[]>('cadence.tasks.v1', []);
+  const [habits, setHabits] = usePersistentState<Habit[]>('cadence.habits.v1', []);
   const [blueprints, setBlueprints] = usePersistentState<DayBlueprint[]>(
     'cadence.blueprints.v1',
     []
@@ -206,7 +237,6 @@ export function App() {
     if (status === 'error') return 'Google Calendar authorization did not complete.';
     return null;
   });
-  const [selectedDateKey, setSelectedDateKey] = useState<string>(() => toDateKey());
   const [sheetTask, setSheetTask] = useState<Partial<Task> | null>(null);
   const [editingHabit, setEditingHabit] = useState<Partial<Habit> | null>(null);
   const [isDateJumpOpen, setIsDateJumpOpen] = useState(false);

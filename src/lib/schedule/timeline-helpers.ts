@@ -1,7 +1,7 @@
 import { Temporal } from 'temporal-polyfill';
-import type { Habit, Task } from '../../types';
-import { expandOccurrences } from './recurrence';
-import { findFreeGaps, getDayBoundsUtc, minutesFromDayStart, minutesToPx } from './timeline-math';
+import type { Habit, Task } from '../../types.js';
+import { expandOccurrences } from './recurrence.js';
+import { findFreeGaps, getDayBoundsUtc, minutesFromDayStart, minutesToPx } from './timeline-math.js';
 import type {
   CategoryColorToken,
   EnergyLevel,
@@ -9,8 +9,8 @@ import type {
   PositionedBlock,
   ScheduledItem,
   TimeBlockInput,
-} from './types';
-import { categoryToColorToken } from './visuals';
+} from './types.js';
+import { categoryToColorToken } from './visuals.js';
 
 export const PIXELS_PER_MINUTE = 1.5; // 90px/hr
 export const MIN_VISUAL_SLOT_HEIGHT = 52; // >= 44px touch ergonomics for short items

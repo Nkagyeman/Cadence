@@ -1,5 +1,5 @@
-import * as maintenance from '../_lib/routes/cron-maintenance';
-import * as notifications from '../_lib/routes/cron-notifications';
+import * as maintenance from '../_lib/routes/cron-maintenance.js';
+import * as notifications from '../_lib/routes/cron-notifications.js';
 
 function resolveJob(request: Request): string {
   const url = new URL(request.url);

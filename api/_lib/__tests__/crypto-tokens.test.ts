@@ -1,11 +1,11 @@
 import crypto from 'node:crypto';
 import { describe, expect, it } from 'vitest';
-import { decryptSecret, encryptSecret } from '../crypto';
+import { decryptSecret, encryptSecret } from '../crypto.js';
 import {
   generateIntegrationToken,
   hashIntegrationToken,
   safeEqual,
-} from '../tokens';
+} from '../tokens.js';
 
 describe('Turn 5: Crypto & integration token hashing', () => {
   const testHexKey = crypto.randomBytes(32).toString('hex');

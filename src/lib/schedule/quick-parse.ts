@@ -1,6 +1,6 @@
 import { Temporal } from 'temporal-polyfill';
-import { buildRRuleString, describeRRule, type WeekdayToken } from './recurrence';
-import type { CategoryColorToken, EnergyLevel } from './types';
+import { buildRRuleString, describeRRule, type WeekdayToken } from './recurrence.js';
+import type { CategoryColorToken, EnergyLevel } from './types.js';
 
 export type MatchedTokenKind =
   | 'time'

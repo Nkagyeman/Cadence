@@ -1,5 +1,5 @@
 import { Temporal } from 'temporal-polyfill';
-import type { FreeGap, PositionedBlock, TimeBlockInput } from './types';
+import type { FreeGap, PositionedBlock, TimeBlockInput } from './types.js';
 
 export interface DayBoundsUtc {
   startAt: string;

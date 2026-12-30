@@ -1,5 +1,5 @@
-import * as shortcut from './_lib/routes/ingest-shortcut';
-import * as shortcutToday from './_lib/routes/ingest-shortcut-today';
+import * as shortcut from './_lib/routes/ingest-shortcut.js';
+import * as shortcutToday from './_lib/routes/ingest-shortcut-today.js';
 
 function resolveTarget(request: Request): 'today' | 'shortcut' {
   const url = new URL(request.url);

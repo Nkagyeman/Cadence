@@ -1,12 +1,12 @@
 import { Temporal } from 'temporal-polyfill';
-import type { EnergySettingsState, Habit } from '../../types';
-import type { FocusSessionLog } from '../focus/timer';
-import { computeHabitStats, resolveHabitWeekdays } from '../habits/streaks';
-import { calculateDailyEnergy } from '../schedule/energy';
-import { expandOccurrences } from '../schedule/recurrence';
-import { getDayBoundsUtc } from '../schedule/timeline-math';
-import type { CategoryColorToken, EnergyLevel, ScheduledItem } from '../schedule/types';
-import { COLOR_TOKEN_STYLES } from '../schedule/visuals';
+import type { EnergySettingsState, Habit } from '../../types.js';
+import type { FocusSessionLog } from '../focus/timer.js';
+import { computeHabitStats, resolveHabitWeekdays } from '../habits/streaks.js';
+import { calculateDailyEnergy } from '../schedule/energy.js';
+import { expandOccurrences } from '../schedule/recurrence.js';
+import { getDayBoundsUtc } from '../schedule/timeline-math.js';
+import type { CategoryColorToken, EnergyLevel, ScheduledItem } from '../schedule/types.js';
+import { COLOR_TOKEN_STYLES } from '../schedule/visuals.js';
 
 export interface DailyReviewMetric {
   dateKey: string;

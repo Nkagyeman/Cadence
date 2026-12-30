@@ -1,4 +1,4 @@
-import type { CategoryColorToken } from '../schedule/types';
+import type { CategoryColorToken } from '../schedule/types.js';
 
 export type FocusMode = 'focus' | 'short_break' | 'long_break';
 export type FocusStatus = 'idle' | 'running' | 'paused' | 'completed';

@@ -1,5 +1,5 @@
-import { sanitizeAiDrafts, type SanitizedIntakeDraft } from '../../src/lib/ai/sanitize';
-import { parseIntakeLines, type ParsedQuickAdd } from '../../src/lib/schedule/quick-parse';
+import { sanitizeAiDrafts, type SanitizedIntakeDraft } from '../../src/lib/ai/sanitize.js';
+import { parseIntakeLines, type ParsedQuickAdd } from '../../src/lib/schedule/quick-parse.js';
 
 function getEnv(): Record<string, string | undefined> {
   const g = globalThis as unknown as {

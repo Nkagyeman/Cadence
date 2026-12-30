@@ -5,7 +5,7 @@ import type {
   ExpandedOccurrence,
   RecurrenceException,
   ScheduledItem,
-} from './types';
+} from './types.js';
 
 export const MAX_OCCURRENCES_PER_RULE = 500;
 

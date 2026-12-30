@@ -1,5 +1,5 @@
 import crypto from 'node:crypto';
-import type { AdminSupabaseClient } from './admin';
+import type { AdminSupabaseClient } from './admin.js';
 
 export type IntegrationTokenKind = 'ics_feed' | 'shortcut_ingest';
 

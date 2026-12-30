@@ -1,5 +1,5 @@
-import { parseQuickAdd } from '../schedule/quick-parse';
-import type { CategoryColorToken, EnergyLevel } from '../schedule/types';
+import { parseQuickAdd } from '../schedule/quick-parse.js';
+import type { CategoryColorToken, EnergyLevel } from '../schedule/types.js';
 
 export const MAX_SHORTCUT_ITEMS = 25;
 

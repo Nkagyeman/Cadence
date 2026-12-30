@@ -1,5 +1,5 @@
 import { Temporal } from 'temporal-polyfill';
-import type { Database } from '../supabase/database.types';
+import type { Database } from '../supabase/database.types.js';
 
 export type TaskRow = Database['public']['Tables']['tasks']['Row'];
 export type TaskInsert = Database['public']['Tables']['tasks']['Insert'];

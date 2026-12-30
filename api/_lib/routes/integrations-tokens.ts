@@ -1,13 +1,13 @@
 import {
   getIntegrationCapabilities,
   resolveAppUrl,
-} from '../../../src/lib/integrations/env';
-import { getAdminClientOrNull, verifyAuthenticatedUser } from '../admin';
+} from '../../../src/lib/integrations/env.js';
+import { getAdminClientOrNull, verifyAuthenticatedUser } from '../admin.js';
 import {
   generateIntegrationToken,
   hashIntegrationToken,
   type IntegrationTokenKind,
-} from '../tokens';
+} from '../tokens.js';
 
 export async function GET(request: Request): Promise<Response> {
   const origin = new URL(request.url).origin;

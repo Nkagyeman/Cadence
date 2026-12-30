@@ -1,7 +1,7 @@
 import { RRuleTemporal } from 'rrule-temporal';
 import { Temporal } from 'temporal-polyfill';
-import type { CategoryColorToken, EnergyLevel, SubtaskItem } from '../schedule/types';
-import { ICON_REGISTRY } from '../schedule/visuals';
+import type { CategoryColorToken, EnergyLevel, SubtaskItem } from '../schedule/types.js';
+import { ICON_REGISTRY } from '../schedule/visuals.js';
 
 export const MAX_AI_DRAFTS = 25;
 

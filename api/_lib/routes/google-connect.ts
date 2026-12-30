@@ -1,7 +1,7 @@
 import crypto from 'node:crypto';
-import { getIntegrationCapabilities } from '../../../src/lib/integrations/env';
-import { verifyAuthenticatedUser } from '../admin';
-import { signOAuthState } from '../google-sync-server';
+import { getIntegrationCapabilities } from '../../../src/lib/integrations/env.js';
+import { verifyAuthenticatedUser } from '../admin.js';
+import { signOAuthState } from '../google-sync-server.js';
 
 export async function GET(request: Request): Promise<Response> {
   const origin = new URL(request.url).origin;

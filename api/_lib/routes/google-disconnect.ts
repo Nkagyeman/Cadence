@@ -1,5 +1,5 @@
-import { getAdminClientOrNull, verifyAuthenticatedUser } from '../admin';
-import { decryptSecret } from '../crypto';
+import { getAdminClientOrNull, verifyAuthenticatedUser } from '../admin.js';
+import { decryptSecret } from '../crypto.js';
 
 export async function POST(request: Request): Promise<Response> {
   const admin = getAdminClientOrNull();

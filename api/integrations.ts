@@ -1,10 +1,10 @@
-import * as googleCallback from './_lib/routes/google-callback';
-import * as googleConnect from './_lib/routes/google-connect';
-import * as googleDisconnect from './_lib/routes/google-disconnect';
-import * as googleSync from './_lib/routes/google-sync';
-import * as googleWebhook from './_lib/routes/google-webhook';
-import * as icsRoute from './_lib/routes/integrations-ics';
-import * as tokensRoute from './_lib/routes/integrations-tokens';
+import * as googleCallback from './_lib/routes/google-callback.js';
+import * as googleConnect from './_lib/routes/google-connect.js';
+import * as googleDisconnect from './_lib/routes/google-disconnect.js';
+import * as googleSync from './_lib/routes/google-sync.js';
+import * as googleWebhook from './_lib/routes/google-webhook.js';
+import * as icsRoute from './_lib/routes/integrations-ics.js';
+import * as tokensRoute from './_lib/routes/integrations-tokens.js';
 
 function resolveRoute(request: Request): {
   group: string;

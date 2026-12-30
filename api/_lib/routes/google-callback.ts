@@ -1,8 +1,8 @@
-import { getIntegrationCapabilities } from '../../../src/lib/integrations/env';
-import { getAdminClientOrNull } from '../admin';
-import { encryptSecret } from '../crypto';
-import { syncGoogleConnection, verifyOAuthState } from '../google-sync-server';
-import { safeEqual } from '../tokens';
+import { getIntegrationCapabilities } from '../../../src/lib/integrations/env.js';
+import { getAdminClientOrNull } from '../admin.js';
+import { encryptSecret } from '../crypto.js';
+import { syncGoogleConnection, verifyOAuthState } from '../google-sync-server.js';
+import { safeEqual } from '../tokens.js';
 
 function readCookie(header: string | null, name: string): string | null {
   if (!header) return null;

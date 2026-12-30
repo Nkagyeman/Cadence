@@ -4,7 +4,7 @@ import type {
   EnergyItemInput,
   EnergyLevel,
   EnergySettingsInput,
-} from './types';
+} from './types.js';
 
 export const DEFAULT_DAILY_ENERGY_LIMIT = 20;
 export const DEFAULT_ENERGY_WARNING_RATIO = 0.85;

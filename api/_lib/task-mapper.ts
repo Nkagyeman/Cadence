@@ -1,5 +1,5 @@
-import type { ScheduledItem } from '../../src/lib/schedule/types';
-import type { Database } from '../../src/lib/supabase/database.types';
+import type { ScheduledItem } from '../../src/lib/schedule/types.js';
+import type { Database } from '../../src/lib/supabase/database.types.js';
 
 type TaskRow = Database['public']['Tables']['tasks']['Row'];
 

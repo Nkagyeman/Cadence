@@ -1,6 +1,6 @@
 import webpush from 'web-push';
-import { getIntegrationCapabilities } from '../../../src/lib/integrations/env';
-import { getAdminClientOrNull, verifyAuthenticatedUser } from '../admin';
+import { getIntegrationCapabilities } from '../../../src/lib/integrations/env.js';
+import { getAdminClientOrNull, verifyAuthenticatedUser } from '../admin.js';
 
 export async function POST(request: Request): Promise<Response> {
   const caps = getIntegrationCapabilities(new URL(request.url).origin);

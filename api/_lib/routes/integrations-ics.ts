@@ -1,9 +1,9 @@
 import { Temporal } from 'temporal-polyfill';
-import { buildIcsFeed } from '../../../src/lib/integrations/ics';
-import { expandOccurrences } from '../../../src/lib/schedule/recurrence';
-import { getAdminClientOrNull } from '../admin';
-import { mapDbTaskRowsToScheduledItems } from '../task-mapper';
-import { lookupActiveIntegrationToken } from '../tokens';
+import { buildIcsFeed } from '../../../src/lib/integrations/ics.js';
+import { expandOccurrences } from '../../../src/lib/schedule/recurrence.js';
+import { getAdminClientOrNull } from '../admin.js';
+import { mapDbTaskRowsToScheduledItems } from '../task-mapper.js';
+import { lookupActiveIntegrationToken } from '../tokens.js';
 
 function extractTokenFromUrl(request: Request): string {
   const url = new URL(request.url);

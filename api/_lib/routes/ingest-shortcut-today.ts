@@ -1,13 +1,13 @@
 import { Temporal } from 'temporal-polyfill';
-import { calculateDailyEnergy } from '../../../src/lib/schedule/energy';
-import { expandOccurrences } from '../../../src/lib/schedule/recurrence';
-import { getDayBoundsUtc } from '../../../src/lib/schedule/timeline-math';
-import { getAdminClientOrNull } from '../admin';
-import { mapDbTaskRowsToScheduledItems } from '../task-mapper';
+import { calculateDailyEnergy } from '../../../src/lib/schedule/energy.js';
+import { expandOccurrences } from '../../../src/lib/schedule/recurrence.js';
+import { getDayBoundsUtc } from '../../../src/lib/schedule/timeline-math.js';
+import { getAdminClientOrNull } from '../admin.js';
+import { mapDbTaskRowsToScheduledItems } from '../task-mapper.js';
 import {
   extractBearerToken,
   lookupActiveIntegrationToken,
-} from '../tokens';
+} from '../tokens.js';
 
 function toHHMMInZone(instantIso: string, timezone: string): string {
   const zdt = Temporal.Instant.from(instantIso).toZonedDateTimeISO(timezone);

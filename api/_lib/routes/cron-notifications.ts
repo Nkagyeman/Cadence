@@ -1,11 +1,11 @@
 import { Temporal } from 'temporal-polyfill';
 import webpush from 'web-push';
-import { getIntegrationCapabilities } from '../../../src/lib/integrations/env';
-import { findDueNotifications } from '../../../src/lib/push/due-notifications';
-import { expandOccurrences } from '../../../src/lib/schedule/recurrence';
-import { getAdminClientOrNull } from '../admin';
-import { mapDbTaskRowsToScheduledItems } from '../task-mapper';
-import { extractBearerToken, safeEqual } from '../tokens';
+import { getIntegrationCapabilities } from '../../../src/lib/integrations/env.js';
+import { findDueNotifications } from '../../../src/lib/push/due-notifications.js';
+import { expandOccurrences } from '../../../src/lib/schedule/recurrence.js';
+import { getAdminClientOrNull } from '../admin.js';
+import { mapDbTaskRowsToScheduledItems } from '../task-mapper.js';
+import { extractBearerToken, safeEqual } from '../tokens.js';
 
 /**
  * External 1-minute scheduler target: POST /api/cron/notifications

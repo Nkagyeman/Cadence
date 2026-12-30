@@ -1,5 +1,5 @@
 import { Temporal } from 'temporal-polyfill';
-import type { ExpandedOccurrence } from '../schedule/types';
+import type { ExpandedOccurrence } from '../schedule/types.js';
 
 export interface BuildIcsFeedOptions {
   calendarName: string;

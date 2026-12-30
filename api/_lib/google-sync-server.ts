@@ -5,11 +5,11 @@ import {
   resolveSyncConflict,
   shouldPushToGoogle,
   type GoogleCalendarEvent,
-} from '../../src/lib/integrations/google-sync';
-import { resolveAppUrl } from '../../src/lib/integrations/env';
-import type { AdminSupabaseClient } from './admin';
-import { decryptSecret, encryptSecret, resolveEncryptionKey } from './crypto';
-import { safeEqual } from './tokens';
+} from '../../src/lib/integrations/google-sync.js';
+import { resolveAppUrl } from '../../src/lib/integrations/env.js';
+import type { AdminSupabaseClient } from './admin.js';
+import { decryptSecret, encryptSecret, resolveEncryptionKey } from './crypto.js';
+import { safeEqual } from './tokens.js';
 
 const GOOGLE_TOKEN_URL = 'https://oauth2.googleapis.com/token';
 const GOOGLE_CALENDAR_API = 'https://www.googleapis.com/calendar/v3';

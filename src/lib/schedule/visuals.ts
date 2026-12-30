@@ -29,8 +29,8 @@ import {
   Zap,
   type LucideIcon,
 } from 'lucide-react';
-import type { TaskCategory } from '../../types';
-import type { CategoryColorToken } from './types';
+import type { TaskCategory } from '../../types.js';
+import type { CategoryColorToken } from './types.js';
 
 export interface ColorTokenStyle {
   solid: string;

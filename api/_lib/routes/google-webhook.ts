@@ -1,9 +1,9 @@
-import { getAdminClientOrNull } from '../admin';
+import { getAdminClientOrNull } from '../admin.js';
 import {
   computeWebhookChannelToken,
   syncGoogleConnection,
-} from '../google-sync-server';
-import { safeEqual } from '../tokens';
+} from '../google-sync-server.js';
+import { safeEqual } from '../tokens.js';
 
 export async function POST(request: Request): Promise<Response> {
   const admin = getAdminClientOrNull();

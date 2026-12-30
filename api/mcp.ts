@@ -1,16 +1,16 @@
 import { Temporal } from 'temporal-polyfill';
-import { calculateDailyEnergy } from '../src/lib/schedule/energy';
-import { parseQuickAdd } from '../src/lib/schedule/quick-parse';
-import { expandOccurrences } from '../src/lib/schedule/recurrence';
-import { findFreeGaps, getDayBoundsUtc } from '../src/lib/schedule/timeline-math';
-import { getAdminClientOrNull, type AdminSupabaseClient } from './_lib/admin';
-import { dispatchMcpJsonRpc, type McpToolExecutor } from './_lib/mcp-rpc';
-import { mapDbTaskRowsToScheduledItems } from './_lib/task-mapper';
+import { calculateDailyEnergy } from '../src/lib/schedule/energy.js';
+import { parseQuickAdd } from '../src/lib/schedule/quick-parse.js';
+import { expandOccurrences } from '../src/lib/schedule/recurrence.js';
+import { findFreeGaps, getDayBoundsUtc } from '../src/lib/schedule/timeline-math.js';
+import { getAdminClientOrNull, type AdminSupabaseClient } from './_lib/admin.js';
+import { dispatchMcpJsonRpc, type McpToolExecutor } from './_lib/mcp-rpc.js';
+import { mapDbTaskRowsToScheduledItems } from './_lib/task-mapper.js';
 import {
   extractBearerToken,
   lookupActiveIntegrationToken,
   safeEqual,
-} from './_lib/tokens';
+} from './_lib/tokens.js';
 
 function minutesToHHMM(mins: number): string {
   const safe = Math.max(0, Math.min(1439, Math.round(mins)));

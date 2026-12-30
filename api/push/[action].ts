@@ -1,5 +1,5 @@
-import * as subscribe from '../_lib/routes/push-subscribe';
-import * as testPush from '../_lib/routes/push-test';
+import * as subscribe from '../_lib/routes/push-subscribe.js';
+import * as testPush from '../_lib/routes/push-test.js';
 
 function resolveAction(request: Request): string {
   const url = new URL(request.url);

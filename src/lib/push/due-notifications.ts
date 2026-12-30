@@ -1,4 +1,4 @@
-import type { ExpandedOccurrence } from '../schedule/types';
+import type { ExpandedOccurrence } from '../schedule/types.js';
 
 export interface DuePushNotification {
   occurrenceId: string;

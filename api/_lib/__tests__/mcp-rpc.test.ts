@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
-import { POST as mcpPostHandler } from '../../mcp';
-import { dispatchMcpJsonRpc, type McpToolExecutor } from '../mcp-rpc';
+import { POST as mcpPostHandler } from '../../mcp.js';
+import { dispatchMcpJsonRpc, type McpToolExecutor } from '../mcp-rpc.js';
 
 function makeMockExecutor(): McpToolExecutor {
   return {

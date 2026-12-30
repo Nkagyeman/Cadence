@@ -1,7 +1,7 @@
-import { getIntegrationCapabilities } from '../../../src/lib/integrations/env';
-import { getAdminClientOrNull } from '../admin';
-import { renewExpiringWatchChannels } from '../google-sync-server';
-import { extractBearerToken, safeEqual } from '../tokens';
+import { getIntegrationCapabilities } from '../../../src/lib/integrations/env.js';
+import { getAdminClientOrNull } from '../admin.js';
+import { renewExpiringWatchChannels } from '../google-sync-server.js';
+import { extractBearerToken, safeEqual } from '../tokens.js';
 
 async function handleMaintenance(request: Request): Promise<Response> {
   const cronSecret = process.env.CRON_SECRET;

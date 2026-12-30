@@ -1,7 +1,7 @@
-import { getIntegrationCapabilities } from '../../../src/lib/integrations/env';
-import type { Database } from '../../../src/lib/supabase/database.types';
-import { getAdminClientOrNull, verifyAuthenticatedUser } from '../admin';
-import { syncGoogleConnection } from '../google-sync-server';
+import { getIntegrationCapabilities } from '../../../src/lib/integrations/env.js';
+import type { Database } from '../../../src/lib/supabase/database.types.js';
+import { getAdminClientOrNull, verifyAuthenticatedUser } from '../admin.js';
+import { syncGoogleConnection } from '../google-sync-server.js';
 
 export async function GET(request: Request): Promise<Response> {
   const capabilities = getIntegrationCapabilities(new URL(request.url).origin);

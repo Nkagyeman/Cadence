@@ -1,10 +1,6 @@
-import { createRequire } from 'node:module';
-import type webpushTypes from 'web-push';
+import { sendNotification, setVapidDetails } from 'web-push';
 import { getIntegrationCapabilities } from '../../../src/lib/integrations/env.js';
 import { getAdminClientOrNull, verifyAuthenticatedUser } from '../admin.js';
-
-const require = createRequire(import.meta.url);
-const webpush = require('web-push') as typeof webpushTypes;
 
 export async function POST(request: Request): Promise<Response> {
   const caps = getIntegrationCapabilities(new URL(request.url).origin);
@@ -19,7 +15,7 @@ export async function POST(request: Request): Promise<Response> {
     return Response.json({ error: 'Authentication required' }, { status: 401 });
   }
 
-  webpush.setVapidDetails(
+  setVapidDetails(
     process.env.VAPID_SUBJECT!,
     (process.env.NEXT_PUBLIC_VAPID_PUBLIC_KEY || process.env.VITE_VAPID_PUBLIC_KEY)!,
     process.env.VAPID_PRIVATE_KEY!
@@ -35,7 +31,7 @@ export async function POST(request: Request): Promise<Response> {
 
   for (const sub of subs ?? []) {
     try {
-      await webpush.sendNotification(
+      await sendNotification(
         {
           endpoint: sub.endpoint,
           keys: { p256dh: sub.p256dh, auth: sub.auth },

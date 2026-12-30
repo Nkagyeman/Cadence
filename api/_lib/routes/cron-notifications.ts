@@ -1,15 +1,11 @@
-import { createRequire } from 'node:module';
 import { Temporal } from 'temporal-polyfill';
-import type webpushTypes from 'web-push';
+import { sendNotification, setVapidDetails } from 'web-push';
 import { getIntegrationCapabilities } from '../../../src/lib/integrations/env.js';
 import { findDueNotifications } from '../../../src/lib/push/due-notifications.js';
 import { expandOccurrences } from '../../../src/lib/schedule/recurrence.js';
 import { getAdminClientOrNull } from '../admin.js';
 import { mapDbTaskRowsToScheduledItems } from '../task-mapper.js';
 import { extractBearerToken, safeEqual } from '../tokens.js';
-
-const require = createRequire(import.meta.url);
-const webpush = require('web-push') as typeof webpushTypes;
 
 /**
  * External 1-minute scheduler target: POST /api/cron/notifications
@@ -32,7 +28,7 @@ async function handleNotificationsCron(request: Request): Promise<Response> {
     return Response.json({ status: 'not_configured', checkedUsers: 0, sent: 0, pruned: 0, errors: 0 });
   }
 
-  webpush.setVapidDetails(
+  setVapidDetails(
     process.env.VAPID_SUBJECT!,
     (process.env.NEXT_PUBLIC_VAPID_PUBLIC_KEY || process.env.VITE_VAPID_PUBLIC_KEY)!,
     process.env.VAPID_PRIVATE_KEY!
@@ -82,7 +78,7 @@ async function handleNotificationsCron(request: Request): Promise<Response> {
 
       for (const sub of userSubs) {
         try {
-          await webpush.sendNotification(
+          await sendNotification(
             {
               endpoint: sub.endpoint,
               keys: { p256dh: sub.p256dh, auth: sub.auth },

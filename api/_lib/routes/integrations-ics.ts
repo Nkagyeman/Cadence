@@ -1,12 +1,14 @@
 import { Temporal } from 'temporal-polyfill';
 import { buildIcsFeed } from '../../../src/lib/integrations/ics';
 import { expandOccurrences } from '../../../src/lib/schedule/recurrence';
-import { getAdminClientOrNull } from '../../_lib/admin';
-import { mapDbTaskRowsToScheduledItems } from '../../_lib/task-mapper';
-import { lookupActiveIntegrationToken } from '../../_lib/tokens';
+import { getAdminClientOrNull } from '../admin';
+import { mapDbTaskRowsToScheduledItems } from '../task-mapper';
+import { lookupActiveIntegrationToken } from '../tokens';
 
 function extractTokenFromUrl(request: Request): string {
   const url = new URL(request.url);
+  const qp = url.searchParams.get('token');
+  if (qp) return decodeURIComponent(qp.replace(/\.ics$/i, ''));
   const parts = url.pathname.split('/').filter(Boolean);
   const last = parts[parts.length - 1] ?? '';
   return decodeURIComponent(last.replace(/\.ics$/i, ''));

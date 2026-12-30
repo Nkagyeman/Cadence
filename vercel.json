@@ -8,6 +8,26 @@
   ],
   "rewrites": [
     {
+      "source": "/api/ingest/shortcut",
+      "destination": "/api/ingest?action=shortcut"
+    },
+    {
+      "source": "/api/ingest/shortcut/today",
+      "destination": "/api/ingest?action=today"
+    },
+    {
+      "source": "/api/integrations/tokens",
+      "destination": "/api/integrations?route=tokens"
+    },
+    {
+      "source": "/api/integrations/ics/:token",
+      "destination": "/api/integrations?route=ics&token=:token"
+    },
+    {
+      "source": "/api/integrations/google/:action",
+      "destination": "/api/integrations?route=google&action=:action"
+    },
+    {
       "source": "/inbox",
       "destination": "/index.html"
     },

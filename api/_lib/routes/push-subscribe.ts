@@ -1,4 +1,4 @@
-import { getAdminClientOrNull, verifyAuthenticatedUser } from '../_lib/admin';
+import { getAdminClientOrNull, verifyAuthenticatedUser } from '../admin';
 
 export async function POST(request: Request): Promise<Response> {
   const admin = getAdminClientOrNull();

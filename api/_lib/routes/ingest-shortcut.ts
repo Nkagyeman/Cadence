@@ -1,11 +1,11 @@
 import { Temporal } from 'temporal-polyfill';
-import { normalizeShortcutIngestItems } from '../../src/lib/integrations/shortcut';
-import { getAdminClientOrNull } from '../_lib/admin';
+import { normalizeShortcutIngestItems } from '../../../src/lib/integrations/shortcut';
+import { getAdminClientOrNull } from '../admin';
 import {
   extractBearerToken,
   hashIntegrationToken,
   lookupActiveIntegrationToken,
-} from '../_lib/tokens';
+} from '../tokens';
 
 const RATE_WINDOW_MS = 60_000;
 const RATE_MAX_CALLS = 30;

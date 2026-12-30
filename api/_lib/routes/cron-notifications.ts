@@ -1,11 +1,15 @@
+import { createRequire } from 'node:module';
 import { Temporal } from 'temporal-polyfill';
-import webpush from 'web-push';
+import type webpushTypes from 'web-push';
 import { getIntegrationCapabilities } from '../../../src/lib/integrations/env.js';
 import { findDueNotifications } from '../../../src/lib/push/due-notifications.js';
 import { expandOccurrences } from '../../../src/lib/schedule/recurrence.js';
 import { getAdminClientOrNull } from '../admin.js';
 import { mapDbTaskRowsToScheduledItems } from '../task-mapper.js';
 import { extractBearerToken, safeEqual } from '../tokens.js';
+
+const require = createRequire(import.meta.url);
+const webpush = require('web-push') as typeof webpushTypes;
 
 /**
  * External 1-minute scheduler target: POST /api/cron/notifications

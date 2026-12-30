@@ -1,6 +1,10 @@
-import webpush from 'web-push';
+import { createRequire } from 'node:module';
+import type webpushTypes from 'web-push';
 import { getIntegrationCapabilities } from '../../../src/lib/integrations/env.js';
 import { getAdminClientOrNull, verifyAuthenticatedUser } from '../admin.js';
+
+const require = createRequire(import.meta.url);
+const webpush = require('web-push') as typeof webpushTypes;
 
 export async function POST(request: Request): Promise<Response> {
   const caps = getIntegrationCapabilities(new URL(request.url).origin);

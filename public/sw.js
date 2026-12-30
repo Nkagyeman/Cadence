@@ -85,28 +85,50 @@ self.addEventListener('fetch', (event) => {
 
 self.addEventListener('push', (event) => {
   if (!event.data) return;
-  let payload = { title: 'Cadence', body: 'Scheduled reminder' };
+  let payload = {
+    title: 'Cadence',
+    body: 'Scheduled reminder',
+    url: '/',
+    tag: undefined,
+    icon: '/icons/icon-192.png',
+    badge: '/icons/icon-192.png',
+  };
   try {
     payload = { ...payload, ...event.data.json() };
   } catch {
     payload.body = event.data.text() || payload.body;
   }
+
   event.waitUntil(
     self.registration.showNotification(payload.title, {
       body: payload.body,
-      icon: '/icons/icon-192.png',
+      icon: payload.icon || '/icons/icon-192.png',
+      badge: payload.badge || '/icons/icon-192.png',
+      tag: payload.tag,
+      renotify: false,
+      data: { url: payload.url || '/' },
     })
   );
 });
 
 self.addEventListener('notificationclick', (event) => {
   event.notification.close();
+  const targetUrl =
+    (event.notification.data && event.notification.data.url) || '/';
+
   event.waitUntil(
-    self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((clients) => {
-      if (clients.length > 0) {
-        return clients[0].focus();
-      }
-      return self.clients.openWindow('/');
-    })
+    self.clients
+      .matchAll({ type: 'window', includeUncontrolled: true })
+      .then((clients) => {
+        for (const client of clients) {
+          if ('focus' in client) {
+            if ('navigate' in client && targetUrl) {
+              client.navigate(targetUrl).catch(() => undefined);
+            }
+            return client.focus();
+          }
+        }
+        return self.clients.openWindow(targetUrl);
+      })
   );
 });

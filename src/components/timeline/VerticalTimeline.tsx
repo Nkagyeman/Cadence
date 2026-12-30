@@ -1,11 +1,13 @@
 import {
   Bell,
+  Calendar,
   CalendarPlus,
   Check,
   GripVertical,
   Plus,
   Repeat2,
   RotateCcw,
+  Smartphone,
   Zap,
 } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
@@ -709,7 +711,9 @@ export function VerticalTimeline({
                     (occ.isRecurring ||
                       occ.subtasks.length > 0 ||
                       deltaPts !== 0 ||
-                      occ.notificationOffsets.length > 0) && (
+                      occ.notificationOffsets.length > 0 ||
+                      occ.externalProvider === 'google' ||
+                      occ.externalProvider === 'shortcut') && (
                       <div className="vtl-micro-meta tnum">
                         {occ.isRecurring && (
                           <span className="vtl-micro-item" title="Recurring">
@@ -735,6 +739,24 @@ export function VerticalTimeline({
                         {occ.notificationOffsets.length > 0 && !occ.completed && (
                           <span className="vtl-micro-item">
                             <Bell size={11} strokeWidth={1.75} />
+                          </span>
+                        )}
+                        {occ.externalProvider === 'google' && (
+                          <span
+                            className="vtl-micro-item"
+                            title="Synced from Google Calendar"
+                            style={{ color: 'var(--ink-muted)' }}
+                          >
+                            <Calendar size={12} strokeWidth={1.75} />
+                          </span>
+                        )}
+                        {occ.externalProvider === 'shortcut' && (
+                          <span
+                            className="vtl-micro-item"
+                            title="Imported via iOS Shortcuts"
+                            style={{ color: 'var(--ink-muted)' }}
+                          >
+                            <Smartphone size={12} strokeWidth={1.75} />
                           </span>
                         )}
                       </div>

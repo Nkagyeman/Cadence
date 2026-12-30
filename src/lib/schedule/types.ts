@@ -47,6 +47,9 @@ export interface ScheduledItem {
   colorToken?: CategoryColorToken;
   notificationOffsets?: number[];
   subtasks?: SubtaskItem[];
+  externalProvider?: 'google' | 'apple_ics' | 'shortcut' | null;
+  externalCalendarId?: string | null;
+  externalEventId?: string | null;
 }
 
 export interface RecurrenceException extends ScheduledItem {
@@ -80,6 +83,7 @@ export interface ExpandedOccurrence {
   notificationOffsets: number[];
   subtasks: SubtaskItem[];
   rrule: string | null;
+  externalProvider?: 'google' | 'apple_ics' | 'shortcut' | null;
 }
 
 export interface TimeBlockInput {

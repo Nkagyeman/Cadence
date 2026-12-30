@@ -252,6 +252,9 @@ export function toScheduledItemsFromState(
         task.notificationOffsets ??
         (task.reminderMinutesBefore !== null ? [task.reminderMinutesBefore] : []),
       subtasks: task.subtasks ?? [],
+      externalProvider: task.externalProvider ?? null,
+      externalCalendarId: task.externalCalendarId ?? null,
+      externalEventId: task.externalEventId ?? null,
     });
   }
 

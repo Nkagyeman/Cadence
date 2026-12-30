@@ -44,6 +44,9 @@ export interface Task {
   colorToken?: CategoryColorToken;
   notificationOffsets?: number[];
   subtasks?: SubtaskItem[];
+  externalProvider?: 'google' | 'apple_ics' | 'shortcut' | null;
+  externalCalendarId?: string | null;
+  externalEventId?: string | null;
 }
 
 export interface Habit {
@@ -128,6 +131,9 @@ export interface BlueprintItemSnapshot {
   colorToken?: CategoryColorToken;
   notificationOffsets?: number[];
   subtasks?: SubtaskItem[];
+  externalProvider?: 'google' | 'apple_ics' | 'shortcut' | null;
+  externalCalendarId?: string | null;
+  externalEventId?: string | null;
 }
 
 export interface DayBlueprint {

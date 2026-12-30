@@ -153,7 +153,25 @@ export function App() {
     });
   };
 
-  const [activeTab, setActiveTab] = useState<AppTab>('today');
+  const [activeTab, setActiveTab] = useState<AppTab>(() => {
+    if (
+      typeof window !== 'undefined' &&
+      window.location.pathname.replace(/\/+$/, '') === '/settings'
+    ) {
+      return 'alerts';
+    }
+    return 'today';
+  });
+  const [googleNotice, setGoogleNotice] = useState<string | null>(() => {
+    if (typeof window === 'undefined') return null;
+    const status = new URLSearchParams(window.location.search).get('google');
+    if (status === 'connected') return 'Google Calendar connected.';
+    if (status === 'not_configured') {
+      return 'Google OAuth environment keys are not configured yet.';
+    }
+    if (status === 'error') return 'Google Calendar authorization did not complete.';
+    return null;
+  });
   const [selectedDateKey, setSelectedDateKey] = useState<string>(() => toDateKey());
   const [sheetTask, setSheetTask] = useState<Partial<Task> | null>(null);
   const [editingHabit, setEditingHabit] = useState<Habit | null>(null);
@@ -1385,7 +1403,7 @@ export function App() {
       : activeTab === 'habits'
         ? 'Habits'
         : activeTab === 'alerts'
-          ? 'Alerts'
+          ? 'Settings'
           : null;
 
   return (
@@ -1650,6 +1668,17 @@ export function App() {
             onTestReminder={handleTestReminder}
             onExportBackup={handleExportBackup}
             onImportBackup={handleImportBackup}
+            energySettings={energySettings}
+            onUpdateEnergySettings={(patch) =>
+              setRawEnergySettings((prev) => ({
+                ...DEFAULT_ENERGY_SETTINGS,
+                ...prev,
+                ...patch,
+              }))
+            }
+            timezone={timezone}
+            googleNotice={googleNotice}
+            onDismissGoogleNotice={() => setGoogleNotice(null)}
           />
         )}
       </main>

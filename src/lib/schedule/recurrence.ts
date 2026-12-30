@@ -127,6 +127,7 @@ function buildExpandedFromItem(
     notificationOffsets: item.notificationOffsets ?? [],
     subtasks: item.subtasks ?? [],
     rrule: item.rrule ?? null,
+    externalProvider: item.externalProvider ?? null,
   };
 }
 

@@ -1,8 +1,11 @@
 import {
   Bell,
+  CalendarDays,
+  Check,
   ChevronDown,
-  ChevronUp,
+  ChevronRight,
   Flame,
+  MoreHorizontal,
   Play,
   Plus,
   Repeat2,
@@ -37,7 +40,7 @@ import type {
   TaskPriority,
 } from '../../types';
 import {
-  formatDuration,
+  addDays,
   fromTimeInputValue,
   parseDateKey,
   snapMinutes,
@@ -75,7 +78,15 @@ interface TaskSheetProps {
 type ScheduleMode = 'scheduled' | 'all_day' | 'inbox';
 type RecurrencePreset = 'none' | 'daily' | 'weekdays' | 'weekly' | 'monthly';
 
-const DURATION_CHIPS = [15, 30, 45, 60, 90, 120];
+const DURATION_PILLS: Array<{ value: number; label: string }> = [
+  { value: 15, label: '15' },
+  { value: 30, label: '30m' },
+  { value: 45, label: '45' },
+  { value: 60, label: '1h' },
+  { value: 90, label: '1.5h' },
+  { value: 120, label: '2h' },
+];
+
 const ALERT_OFFSET_CHIPS: Array<{ value: number; label: string }> = [
   { value: 0, label: 'At start' },
   { value: 5, label: '5m' },
@@ -84,6 +95,7 @@ const ALERT_OFFSET_CHIPS: Array<{ value: number; label: string }> = [
   { value: 30, label: '30m' },
   { value: 60, label: '1h' },
 ];
+
 const ENERGY_OPTIONS: Array<{ value: EnergyLevel; label: string }> = [
   { value: -3, label: '-3 Heavy' },
   { value: -2, label: '-2 Med' },
@@ -92,6 +104,7 @@ const ENERGY_OPTIONS: Array<{ value: EnergyLevel; label: string }> = [
   { value: 1, label: '+1 Relax' },
   { value: 2, label: '+2 Recharge' },
 ];
+
 const WEEKDAY_BUTTONS: Array<{ token: WeekdayToken; label: string }> = [
   { token: 'MO', label: 'M' },
   { token: 'TU', label: 'T' },
@@ -110,6 +123,9 @@ const COLOR_TOKEN_TO_CATEGORY: Record<CategoryColorToken, TaskCategory> = {
   lavender: 'personal',
   coral: 'work',
 };
+
+const WHEEL_SLOTS = Array.from({ length: 96 }, (_, i) => i * 15);
+const WHEEL_ITEM_HEIGHT = 34;
 
 function inferInitialRecurrence(rrule?: string | null): {
   preset: RecurrencePreset;
@@ -149,6 +165,20 @@ function inferInitialRecurrence(rrule?: string | null): {
   return { preset: 'none', byDay: ['MO', 'WE', 'FR'], untilDate, countStr };
 }
 
+function formatEditorialDate(dateKey: string): string {
+  try {
+    const d = parseDateKey(dateKey);
+    return d.toLocaleDateString('en-GB', {
+      weekday: 'short',
+      day: 'numeric',
+      month: 'short',
+      year: 'numeric',
+    });
+  } catch {
+    return dateKey;
+  }
+}
+
 export function TaskSheet({
   initialTask,
   defaultDateKey,
@@ -166,6 +196,8 @@ export function TaskSheet({
   const isEditing = Boolean(initialTask?.id || initialTask?.isException);
   const isRecurringTarget = Boolean(initialTask?.rrule || initialTask?.seriesId);
   const titleInputRef = useRef<HTMLInputElement | null>(null);
+  const wheelRef = useRef<HTMLDivElement | null>(null);
+  const suppressWheelSyncRef = useRef(false);
 
   const initialMode: ScheduleMode = initialTask?.isAllDay
     ? 'all_day'
@@ -178,16 +210,26 @@ export function TaskSheet({
     [initialTask?.rrule]
   );
 
-  const [quickInput, setQuickInput] = useState('');
   const [title, setTitle] = useState(initialTask?.title ?? '');
   const [notes, setNotes] = useState(initialTask?.notes ?? '');
-  const [showNotes, setShowNotes] = useState(Boolean(initialTask?.notes));
   const [priority, setPriority] = useState<TaskPriority>(initialTask?.priority ?? 'normal');
   const [colorToken, setColorToken] = useState<CategoryColorToken>(
     initialTask?.colorToken ?? 'sky'
   );
   const [iconKey, setIconKey] = useState<string>(initialTask?.iconKey ?? 'check-square');
+
   const [showIconPicker, setShowIconPicker] = useState(false);
+  const [showDateControls, setShowDateControls] = useState(false);
+  const [showExactTime, setShowExactTime] = useState(false);
+  const [showCustomDuration, setShowCustomDuration] = useState(false);
+  const [showMoreOptions, setShowMoreOptions] = useState(
+    Boolean(
+      initialTask?.notes ||
+        initialTask?.rrule ||
+        (initialTask?.subtasks && initialTask.subtasks.length > 0) ||
+        Boolean(initialTask?.energyLevel)
+    )
+  );
 
   const [mode, setMode] = useState<ScheduleMode>(initialMode);
   const [scheduledDate, setScheduledDate] = useState(
@@ -197,7 +239,7 @@ export function TaskSheet({
     initialTask?.startMinutes ?? defaultStartMinutes
   );
   const [durationMinutes, setDurationMinutes] = useState<number>(
-    initialTask?.durationMinutes ?? 60
+    initialTask?.durationMinutes ?? 30
   );
   const [energyLevel, setEnergyLevel] = useState<EnergyLevel>(
     initialTask?.energyLevel ?? 0
@@ -228,6 +270,21 @@ export function TaskSheet({
   );
   const [keyboardInset, setKeyboardInset] = useState(0);
 
+  // Sync wheel scroll position on mount and when startMinutes changes externally
+  useEffect(() => {
+    const scroller = wheelRef.current;
+    if (!scroller || mode !== 'scheduled') return;
+    const targetIdx = Math.max(0, Math.min(95, Math.round(startMinutes / 15)));
+    const targetTop = targetIdx * WHEEL_ITEM_HEIGHT;
+    if (Math.abs(scroller.scrollTop - targetTop) > 4) {
+      suppressWheelSyncRef.current = true;
+      scroller.scrollTop = targetTop;
+      window.setTimeout(() => {
+        suppressWheelSyncRef.current = false;
+      }, 60);
+    }
+  }, [startMinutes, mode]);
+
   // iOS Safari / standalone PWA visualViewport keyboard tracking
   useEffect(() => {
     const vv = typeof window !== 'undefined' ? window.visualViewport : null;
@@ -245,53 +302,41 @@ export function TaskSheet({
     };
   }, []);
 
-  const parsedQuick = useMemo(() => {
-    if (!quickInput.trim()) return null;
-    return parseQuickAdd(quickInput, {
+  const parsedInline = useMemo(() => {
+    if (isEditing || !title.trim()) return null;
+    const p = parseQuickAdd(title, {
       baseDate: defaultDateKey,
       timezone,
       recentItems: recentHistory,
     });
-  }, [quickInput, defaultDateKey, timezone, recentHistory]);
+    return p.matchedTokens.length > 0 ? p : null;
+  }, [isEditing, title, defaultDateKey, timezone, recentHistory]);
 
   const historySuggestions = useMemo(() => {
-    if (isEditing || !quickInput.trim()) return [];
-    return suggestFromHistory(quickInput, recentHistory, 4);
-  }, [isEditing, quickInput, recentHistory]);
+    if (isEditing || !title.trim() || title.trim().length < 2) return [];
+    return suggestFromHistory(title, recentHistory, 3);
+  }, [isEditing, title, recentHistory]);
 
-  const handleQuickInputChange = (val: string) => {
-    setQuickInput(val);
-    if (!val.trim()) return;
-    const parsed = parseQuickAdd(val, {
-      baseDate: defaultDateKey,
-      timezone,
-      recentItems: recentHistory,
-    });
-    if (parsed.cleanTitle) {
-      setTitle(parsed.cleanTitle);
-    }
-    if (parsed.isAllDay) {
-      setMode('all_day');
-    } else if (parsed.startTime !== null) {
+  const applyParsedInline = () => {
+    if (!parsedInline) return;
+    if (parsedInline.cleanTitle) setTitle(parsedInline.cleanTitle);
+    if (parsedInline.isAllDay) setMode('all_day');
+    else if (parsedInline.startTime !== null) {
       setMode('scheduled');
-      setStartMinutes(parsed.startTime);
+      setStartMinutes(parsedInline.startTime);
     }
-    if (parsed.date) {
-      setScheduledDate(parsed.date);
+    if (parsedInline.date) setScheduledDate(parsedInline.date);
+    if (parsedInline.durationMinutes !== null) {
+      setDurationMinutes(parsedInline.durationMinutes);
     }
-    if (parsed.durationMinutes !== null) {
-      setDurationMinutes(parsed.durationMinutes);
+    if (parsedInline.energyLevel !== null) setEnergyLevel(parsedInline.energyLevel);
+    if (parsedInline.notificationOffsets.length > 0) {
+      setNotificationOffsets(parsedInline.notificationOffsets);
     }
-    if (parsed.energyLevel !== null) {
-      setEnergyLevel(parsed.energyLevel);
-    }
-    if (parsed.notificationOffsets.length > 0) {
-      setNotificationOffsets(parsed.notificationOffsets);
-    }
-    setColorToken(parsed.colorToken);
-    setIconKey(parsed.iconKey);
-    if (parsed.rrule) {
-      const rec = inferInitialRecurrence(parsed.rrule);
+    setColorToken(parsedInline.colorToken);
+    setIconKey(parsedInline.iconKey);
+    if (parsedInline.rrule) {
+      const rec = inferInitialRecurrence(parsedInline.rrule);
       setRecPreset(rec.preset);
       setRecByDay(rec.byDay);
     }
@@ -299,7 +344,6 @@ export function TaskSheet({
 
   const applyHistorySuggestion = (item: QuickAddHistoryItem) => {
     setTitle(item.title);
-    setQuickInput(item.title);
     if (item.iconKey) setIconKey(item.iconKey);
     if (item.colorToken) setColorToken(item.colorToken);
     if (item.durationMinutes) setDurationMinutes(item.durationMinutes);
@@ -331,7 +375,6 @@ export function TaskSheet({
     return buildRRuleString({ freq: 'MONTHLY', count, untilIso });
   }, [recPreset, recByDay, recCountStr, recUntilDate]);
 
-  // Live Energy impact preview (via Turn 2 energy.ts)
   const energyPreview = useMemo(() => {
     if (!energySettings.enabled || mode !== 'scheduled') return null;
     const weekday = parseDateKey(scheduledDate).getDay();
@@ -468,6 +511,31 @@ export function TaskSheet({
 
   const colorStyle = COLOR_TOKEN_STYLES[colorToken];
   const endMinutes = (startMinutes + durationMinutes) % 1440;
+  const timeRangeHeroLabel =
+    mode === 'scheduled'
+      ? `${minutesToHHMM(startMinutes)}–${minutesToHHMM(endMinutes)} (${durationMinutes} min)`
+      : mode === 'all_day'
+        ? 'All-Day Block'
+        : 'Inbox (Unscheduled)';
+
+  const todayDateStr = toDateKey();
+  const tomorrowDateStr = addDays(todayDateStr, 1);
+  const relativeDateLabel =
+    mode === 'inbox'
+      ? 'Inbox'
+      : scheduledDate === todayDateStr
+        ? 'Today'
+        : scheduledDate === tomorrowDateStr
+          ? 'Tomorrow'
+          : 'Change';
+
+  const activeDurationIdx = DURATION_PILLS.findIndex((p) => p.value === durationMinutes);
+  const durationFillPct =
+    activeDurationIdx >= 0
+      ? ((activeDurationIdx + 1) / DURATION_PILLS.length) * 100
+      : 0;
+
+  const snappedStart = snapMinutes(startMinutes, 15);
 
   return (
     <div
@@ -480,115 +548,148 @@ export function TaskSheet({
       }}
     >
       <form
-        className="sheet-panel sheet-panel-sticky"
+        className="sheet-panel ts-sheet-panel"
         style={{
           maxHeight: keyboardInset > 0 ? `calc(100dvh - ${keyboardInset + 16}px)` : undefined,
         }}
         onSubmit={handleSubmit}
       >
-        <div className="sheet-grab-handle" aria-hidden="true" />
-
-        <div className="sheet-header">
-          <h2 className="sheet-title">{isEditing ? 'Edit Block' : 'New Block'}</h2>
-          <div style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
-            {!isEditing && onOpenAIIntake && (
-              <button
-                type="button"
-                className="subtle-pill-btn"
-                style={{ minHeight: 30, padding: '0 10px', fontSize: 12 }}
-                onClick={onOpenAIIntake}
-              >
-                <Sparkles size={13} strokeWidth={1.75} />
-                <span>AI Intake</span>
-              </button>
-            )}
+        {/* Top Full-Bleed Category Hero Banner (Structured iPhone proportion) */}
+        <div
+          className="ts-hero-band"
+          style={{ backgroundColor: colorStyle.solid }}
+        >
+          <div className="ts-hero-top-bar">
             <button
               type="button"
-              className="header-icon-btn"
+              className="ts-hero-icon-btn"
               onClick={onClose}
               aria-label="Close modal"
             >
-              <X size={18} strokeWidth={1.75} />
+              <X size={18} strokeWidth={2} />
             </button>
-          </div>
-        </div>
 
-        <div className="sheet-scroll-body">
-          {/* Smart Quick-Add Bar in Create mode */}
-          {!isEditing && (
-            <div className="quick-parse-box">
-              <input
-                className="text-input"
-                placeholder="Quick add: e.g. German study 18:00 45m weekdays -2"
-                value={quickInput}
-                onChange={(e) => handleQuickInputChange(e.target.value)}
-                aria-label="Smart quick add"
-                autoFocus
-              />
-
-              {parsedQuick && parsedQuick.matchedTokens.length > 0 && (
-                <div className="chip-row" style={{ marginTop: 6 }}>
-                  {parsedQuick.matchedTokens.map((tok, i) => (
-                    <span key={`${tok.kind}-${i}`} className="parsed-token-pill tnum">
-                      {tok.label}
-                    </span>
-                  ))}
-                </div>
+            <div style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+              {!isEditing && onOpenAIIntake && (
+                <button
+                  type="button"
+                  className="ts-hero-pill-btn"
+                  onClick={onOpenAIIntake}
+                >
+                  <Sparkles size={13} strokeWidth={1.75} />
+                  <span>AI</span>
+                </button>
               )}
-
-              {historySuggestions.length > 0 && (
-                <div className="history-suggest-strip">
-                  {historySuggestions.map((h) => {
-                    const HistIcon = getIconComponent(h.iconKey);
-                    const hColor = COLOR_TOKEN_STYLES[h.colorToken ?? 'sky'];
-                    return (
-                      <button
-                        key={h.title}
-                        type="button"
-                        className="history-suggest-btn"
-                        onClick={() => applyHistorySuggestion(h)}
-                      >
-                        <HistIcon size={12} strokeWidth={1.75} style={{ color: hColor.deep }} />
-                        <span>{h.title}</span>
-                      </button>
-                    );
-                  })}
-                </div>
+              {isEditing &&
+                initialTask?.id &&
+                mode === 'scheduled' &&
+                !initialTask.completed &&
+                onStartFocus && (
+                  <button
+                    type="button"
+                    className="ts-hero-pill-btn"
+                    onClick={() => {
+                      onStartFocus(initialTask as Task);
+                      onClose();
+                    }}
+                  >
+                    <Play size={12} strokeWidth={2} />
+                    <span>Focus</span>
+                  </button>
+                )}
+              {isEditing && initialTask?.id && onDelete && (
+                <button
+                  type="button"
+                  className="ts-hero-icon-btn"
+                  onClick={() => {
+                    if (isRecurringTarget) {
+                      setPendingScopeAction('delete');
+                    } else {
+                      onDelete({ taskId: initialTask.id!, scope: 'all' });
+                    }
+                  }}
+                  aria-label="Delete task"
+                >
+                  <Trash2 size={16} strokeWidth={1.75} />
+                </button>
               )}
             </div>
-          )}
+          </div>
 
-          {/* Live Icon Circle + Title Input */}
-          <div className="title-icon-row">
+          <div className="ts-hero-main">
             <button
               type="button"
-              className="sheet-icon-trigger"
-              style={{ backgroundColor: colorStyle.wash, color: colorStyle.deep }}
+              className="ts-hero-avatar"
               onClick={() => setShowIconPicker((v) => !v)}
               aria-label="Choose icon and color"
               aria-expanded={showIconPicker}
             >
-              {createElement(getIconComponent(iconKey), { size: 20, strokeWidth: 1.75 })}
+              {createElement(getIconComponent(iconKey), { size: 24, strokeWidth: 1.75 })}
             </button>
 
-            <div style={{ flex: 1, minWidth: 0 }}>
+            <div className="ts-hero-title-col">
+              <div className="ts-hero-time-meta tnum">{timeRangeHeroLabel}</div>
               <label className="sr-only" htmlFor="task-title-input">
                 Title
               </label>
               <input
                 ref={titleInputRef}
                 id="task-title-input"
-                className="text-input"
-                placeholder="Task or block title"
+                className="ts-hero-title-input"
+                placeholder="New task..."
                 aria-label="Title"
                 value={title}
                 onChange={(e) => setTitle(e.target.value)}
                 required
               />
             </div>
+
+            <button
+              type="button"
+              className="ts-hero-ring-btn"
+              title={mode === 'inbox' ? 'Switch to Scheduled' : 'Send to Inbox'}
+              aria-label={mode === 'inbox' ? 'Schedule on timeline' : 'Move to Inbox'}
+              onClick={() =>
+                setMode((prev) => (prev === 'inbox' ? 'scheduled' : 'inbox'))
+              }
+            >
+              {mode === 'inbox' && <Check size={12} strokeWidth={2.5} />}
+            </button>
           </div>
 
-          {/* Curated Color & Icon Picker */}
+          {/* Optional inline smart-parse hint or history chip row */}
+          {(parsedInline || historySuggestions.length > 0) && (
+            <div className="ts-hero-chips">
+              {parsedInline && (
+                <button
+                  type="button"
+                  className="ts-hero-chip tnum"
+                  onClick={applyParsedInline}
+                >
+                  <Sparkles size={11} strokeWidth={2} />
+                  <span>
+                    Apply:{' '}
+                    {parsedInline.matchedTokens.map((t) => t.label).join(' · ')}
+                  </span>
+                </button>
+              )}
+              {historySuggestions.map((h) => (
+                <button
+                  key={h.title}
+                  type="button"
+                  className="ts-hero-chip"
+                  onClick={() => applyHistorySuggestion(h)}
+                >
+                  <span>{h.title}</span>
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
+
+        {/* Scrollable Sheet Body */}
+        <div className="ts-body">
+          {/* Expandable Icon & Color Swatches */}
           {showIconPicker && (
             <div className="icon-color-picker">
               <div className="chip-row" style={{ gap: 10 }}>
@@ -619,7 +720,10 @@ export function TaskSheet({
                         : undefined
                     }
                     aria-label={`Icon ${key}`}
-                    onClick={() => setIconKey(key)}
+                    onClick={() => {
+                      setIconKey(key);
+                      setShowIconPicker(false);
+                    }}
                   >
                     <IconComp size={16} strokeWidth={1.75} />
                   </button>
@@ -628,37 +732,33 @@ export function TaskSheet({
             </div>
           )}
 
-          {/* Collapsible Notes */}
-          <div>
-            <button
-              type="button"
-              className="collapse-inline-btn"
-              onClick={() => setShowNotes((v) => !v)}
-            >
-              {showNotes ? (
-                <ChevronUp size={14} strokeWidth={1.75} />
-              ) : (
-                <ChevronDown size={14} strokeWidth={1.75} />
-              )}
-              <span>{notes ? 'Notes' : 'Add notes'}</span>
-            </button>
-            {showNotes && (
-              <textarea
-                id="task-notes-input"
-                className="text-input"
-                rows={2}
-                placeholder="Context, links, or details..."
-                value={notes}
-                onChange={(e) => setNotes(e.target.value)}
-                style={{ marginTop: 6, resize: 'vertical' }}
+          {/* Date Selector Pill Row */}
+          <button
+            type="button"
+            className="ts-date-pill"
+            aria-expanded={showDateControls}
+            onClick={() => setShowDateControls((s) => !s)}
+          >
+            <span className="ts-date-left">
+              <CalendarDays
+                size={16}
+                strokeWidth={1.75}
+                style={{ color: colorStyle.solid }}
               />
-            )}
-          </div>
+              <span className="tnum">
+                {mode === 'inbox'
+                  ? 'Inbox · No scheduled date'
+                  : formatEditorialDate(scheduledDate)}
+              </span>
+            </span>
+            <span className="ts-date-right">
+              <span>{relativeDateLabel}</span>
+              <ChevronRight size={14} strokeWidth={1.75} />
+            </span>
+          </button>
 
-          {/* Schedule Mode Switch */}
-          <div className="field-group">
-            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-              <span className="field-label">Schedule</span>
+          {showDateControls && (
+            <div className="ts-expand-well">
               <div className="segmented" role="tablist" aria-label="Schedule mode">
                 {(
                   [
@@ -679,26 +779,56 @@ export function TaskSheet({
                   </button>
                 ))}
               </div>
+
+              {mode !== 'inbox' && (
+                <div className="ts-date-quick-row">
+                  <button
+                    type="button"
+                    className={`chip-btn ${scheduledDate === todayDateStr ? 'active' : ''}`}
+                    onClick={() => setScheduledDate(todayDateStr)}
+                  >
+                    Today
+                  </button>
+                  <button
+                    type="button"
+                    className={`chip-btn ${scheduledDate === tomorrowDateStr ? 'active' : ''}`}
+                    onClick={() => setScheduledDate(tomorrowDateStr)}
+                  >
+                    Tomorrow
+                  </button>
+                  <input
+                    id="task-date-input"
+                    type="date"
+                    aria-label="Date"
+                    className="text-input tnum"
+                    style={{ flex: 1, minHeight: 38, padding: '6px 10px' }}
+                    value={scheduledDate}
+                    onChange={(e) => setScheduledDate(e.target.value)}
+                  />
+                </div>
+              )}
             </div>
-          </div>
+          )}
 
-          {(mode === 'scheduled' || mode === 'all_day') && (
-            <div className="form-grid-2">
-              <div className="field-group">
-                <label className="field-label" htmlFor="task-date-input">
-                  Date
-                </label>
-                <input
-                  id="task-date-input"
-                  type="date"
-                  className="text-input tnum"
-                  value={scheduledDate}
-                  onChange={(e) => setScheduledDate(e.target.value)}
-                />
-              </div>
+          {/* Scrollable Touch Time Wheel + Duration Track (when Scheduled) */}
+          {mode === 'scheduled' && (
+            <>
+              <div className="ts-section-block">
+                <div className="ts-section-header">
+                  <span className="ts-section-title">Time</span>
+                  <button
+                    type="button"
+                    className="ts-more-circle-btn"
+                    aria-label="Enter exact time"
+                    aria-expanded={showExactTime}
+                    onClick={() => setShowExactTime((v) => !v)}
+                  >
+                    <MoreHorizontal size={16} strokeWidth={1.75} />
+                  </button>
+                </div>
 
-              {mode === 'scheduled' && (
-                <div className="field-group">
+                {/* Accessible exact Start Time input (sr-only until "..." tapped) */}
+                <div className={showExactTime ? 'ts-exact-time-row' : 'sr-only'}>
                   <label className="field-label" htmlFor="task-time-input">
                     Start Time
                   </label>
@@ -715,313 +845,450 @@ export function TaskSheet({
                     }}
                   />
                 </div>
-              )}
-            </div>
-          )}
 
-          {mode === 'scheduled' && (
-            <>
-              <div className="form-grid-2">
-                <div className="field-group">
-                  <label className="field-label" htmlFor="task-end-time-input">
-                    End Time
-                  </label>
-                  <input
-                    id="task-end-time-input"
-                    type="time"
-                    step={900}
-                    className="text-input tnum"
-                    value={toTimeInputValue(endMinutes)}
-                    onChange={(e) => {
-                      const parsed = fromTimeInputValue(e.target.value);
-                      if (parsed !== null && parsed > startMinutes) {
-                        setDurationMinutes(
-                          Math.min(720, Math.max(15, snapMinutes(parsed - startMinutes, 15)))
-                        );
+                <div className="ts-wheel-frame">
+                  <div
+                    className="ts-wheel-center-pill tnum"
+                    style={{ backgroundColor: colorStyle.solid }}
+                    aria-hidden="true"
+                  >
+                    {minutesToHHMM(startMinutes)}–{minutesToHHMM(endMinutes)}
+                  </div>
+
+                  <div
+                    ref={wheelRef}
+                    className="ts-wheel-scroller"
+                    role="listbox"
+                    aria-label="Select start time"
+                    onScroll={(e) => {
+                      if (suppressWheelSyncRef.current) return;
+                      const top = e.currentTarget.scrollTop;
+                      const idx = Math.max(
+                        0,
+                        Math.min(95, Math.round(top / WHEEL_ITEM_HEIGHT))
+                      );
+                      const nextMin = idx * 15;
+                      if (nextMin !== snappedStart) {
+                        setStartMinutes(nextMin);
                       }
                     }}
-                  />
-                </div>
+                  >
+                    {WHEEL_SLOTS.map((m) => {
+                      const dist = Math.abs(m - snappedStart) / 15;
+                      const isActive = m === snappedStart;
+                      const opacity =
+                        dist === 0
+                          ? 0
+                          : dist === 1
+                            ? 0.92
+                            : dist === 2
+                              ? 0.56
+                              : 0.3;
 
-                <div className="field-group">
-                  <span className="field-label">Duration</span>
-                  <div className="chip-row">
-                    {DURATION_CHIPS.map((dur) => (
-                      <button
-                        key={dur}
-                        type="button"
-                        className={`chip-btn tnum ${durationMinutes === dur ? 'active' : ''}`}
-                        style={{
-                          background: durationMinutes === dur ? undefined : 'var(--bg-subtle)',
-                        }}
-                        onClick={() => setDurationMinutes(dur)}
-                      >
-                        {formatDuration(dur)}
-                      </button>
-                    ))}
+                      return (
+                        <button
+                          key={m}
+                          type="button"
+                          role="option"
+                          aria-selected={isActive}
+                          className="ts-wheel-item tnum"
+                          style={{ opacity }}
+                          onClick={() => {
+                            setStartMinutes(m);
+                            wheelRef.current?.scrollTo({
+                              top: (m / 15) * WHEEL_ITEM_HEIGHT,
+                              behavior: 'smooth',
+                            });
+                          }}
+                        >
+                          {minutesToHHMM(m)}
+                        </button>
+                      );
+                    })}
                   </div>
                 </div>
               </div>
 
-              {/* Energy Selector + Live Impact Preview */}
-              <div className="field-group">
-                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
-                  <span className="field-label" style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
-                    <Zap size={13} strokeWidth={1.75} />
-                    Energy Impact
-                  </span>
-                  {energyPreview && (
-                    <span
-                      className="tnum"
-                      style={{
-                        fontSize: 12,
-                        fontWeight: 600,
-                        color:
-                          energyPreview.after.status === 'over'
-                            ? '#DF6E6E'
-                            : energyPreview.after.status === 'warning'
-                              ? '#D6952A'
-                              : 'var(--ink-secondary)',
-                      }}
-                    >
-                      Today&apos;s load: {energyPreview.before.usedPoints} →{' '}
-                      {energyPreview.after.usedPoints} / {energyPreview.after.dailyLimit}
-                    </span>
-                  )}
-                </div>
-                <div className="chip-row">
-                  {ENERGY_OPTIONS.map((opt) => (
-                    <button
-                      key={opt.value}
-                      type="button"
-                      className={`chip-btn tnum ${energyLevel === opt.value ? 'active' : ''}`}
-                      style={{
-                        background: energyLevel === opt.value ? undefined : 'var(--bg-subtle)',
-                      }}
-                      onClick={() => setEnergyLevel(opt.value)}
-                    >
-                      {opt.label}
-                    </button>
-                  ))}
-                </div>
-              </div>
-
-              {/* Recurrence Picker */}
-              <div className="field-group">
-                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-                  <span className="field-label" style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
-                    <Repeat2 size={13} strokeWidth={1.75} />
-                    Repeat
-                  </span>
-                  {computedRRule && (
-                    <span style={{ fontSize: 12, color: 'var(--sky-deep)', fontWeight: 600 }}>
-                      {describeRRule(computedRRule)}
-                    </span>
-                  )}
-                </div>
-                <div className="chip-row">
-                  {(
-                    [
-                      { id: 'none', label: 'None' },
-                      { id: 'daily', label: 'Daily' },
-                      { id: 'weekdays', label: 'Weekdays' },
-                      { id: 'weekly', label: 'Weekly' },
-                      { id: 'monthly', label: 'Monthly' },
-                    ] as const
-                  ).map((p) => (
-                    <button
-                      key={p.id}
-                      type="button"
-                      className={`chip-btn ${recPreset === p.id ? 'active' : ''}`}
-                      style={{ background: recPreset === p.id ? undefined : 'var(--bg-subtle)' }}
-                      onClick={() => setRecPreset(p.id)}
-                    >
-                      {p.label}
-                    </button>
-                  ))}
+              {/* Duration Segmented Pill Track */}
+              <div className="ts-section-block">
+                <div className="ts-section-header">
+                  <span className="ts-section-title">Duration</span>
+                  <button
+                    type="button"
+                    className="ts-more-circle-btn"
+                    aria-label="Custom duration"
+                    aria-expanded={showCustomDuration}
+                    onClick={() => setShowCustomDuration((v) => !v)}
+                  >
+                    <MoreHorizontal size={16} strokeWidth={1.75} />
+                  </button>
                 </div>
 
-                {recPreset === 'weekly' && (
-                  <div className="chip-row" style={{ marginTop: 4 }}>
-                    {WEEKDAY_BUTTONS.map((d) => (
+                <div className="ts-duration-track">
+                  {durationFillPct > 0 && (
+                    <div
+                      className="ts-duration-wash"
+                      style={{
+                        width: `${durationFillPct}%`,
+                        backgroundColor: colorStyle.wash,
+                      }}
+                    />
+                  )}
+                  {DURATION_PILLS.map((opt) => {
+                    const active = durationMinutes === opt.value;
+                    return (
                       <button
-                        key={d.token}
+                        key={opt.value}
                         type="button"
-                        className={`chip-btn ${recByDay.includes(d.token) ? 'active' : ''}`}
-                        style={{
-                          minWidth: 34,
-                          justifyContent: 'center',
-                          background: recByDay.includes(d.token) ? undefined : 'var(--bg-subtle)',
-                        }}
-                        onClick={() => toggleRecDay(d.token)}
+                        className={`ts-duration-pill tnum ${active ? 'active' : ''}`}
+                        style={
+                          active ? { backgroundColor: colorStyle.solid } : undefined
+                        }
+                        onClick={() => setDurationMinutes(opt.value)}
                       >
-                        {d.label}
+                        {opt.label}
                       </button>
-                    ))}
+                    );
+                  })}
+                </div>
+
+                {showCustomDuration && (
+                  <div className="ts-exact-time-row" style={{ marginTop: 8 }}>
+                    <label className="field-label" htmlFor="custom-duration-input">
+                      Minutes
+                    </label>
+                    <input
+                      id="custom-duration-input"
+                      type="number"
+                      min={5}
+                      max={720}
+                      step={5}
+                      className="text-input tnum"
+                      value={durationMinutes}
+                      onChange={(e) => {
+                        const val = Number(e.target.value);
+                        if (Number.isFinite(val) && val > 0) {
+                          setDurationMinutes(Math.min(720, Math.max(5, Math.round(val))));
+                        }
+                      }}
+                    />
                   </div>
                 )}
-
-                {recPreset !== 'none' && (
-                  <div className="form-grid-2" style={{ marginTop: 6 }}>
-                    <div className="field-group">
-                      <label className="field-label" htmlFor="rec-until-input">
-                        Ends on (optional)
-                      </label>
-                      <input
-                        id="rec-until-input"
-                        type="date"
-                        className="text-input tnum"
-                        value={recUntilDate}
-                        onChange={(e) => {
-                          setRecUntilDate(e.target.value);
-                          if (e.target.value) setRecCountStr('');
-                        }}
-                      />
-                    </div>
-                    <div className="field-group">
-                      <label className="field-label" htmlFor="rec-count-input">
-                        Or repeat count
-                      </label>
-                      <input
-                        id="rec-count-input"
-                        type="number"
-                        min={1}
-                        max={365}
-                        placeholder="e.g. 10"
-                        className="text-input tnum"
-                        value={recCountStr}
-                        onChange={(e) => {
-                          setRecCountStr(e.target.value);
-                          if (e.target.value) setRecUntilDate('');
-                        }}
-                      />
-                    </div>
-                  </div>
-                )}
-              </div>
-
-              {/* Alert Offsets */}
-              <div className="field-group">
-                <span className="field-label" style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
-                  <Bell size={13} strokeWidth={1.75} />
-                  Alerts
-                </span>
-                <div className="chip-row">
-                  {ALERT_OFFSET_CHIPS.map((opt) => (
-                    <button
-                      key={opt.value}
-                      type="button"
-                      className={`chip-btn tnum ${notificationOffsets.includes(opt.value) ? 'active' : ''}`}
-                      style={{
-                        background: notificationOffsets.includes(opt.value)
-                          ? undefined
-                          : 'var(--bg-subtle)',
-                      }}
-                      onClick={() => toggleOffset(opt.value)}
-                    >
-                      {opt.label}
-                    </button>
-                  ))}
-                </div>
               </div>
             </>
           )}
 
-          {/* Priority quick toggle */}
-          <div className="field-group">
-            <span className="field-label">Priority</span>
-            <div className="chip-row">
-              {(['high', 'normal', 'low'] as TaskPriority[]).map((p) => (
-                <button
-                  key={p}
-                  type="button"
-                  className={`chip-btn ${priority === p ? 'active' : ''}`}
-                  style={{ background: priority === p ? undefined : 'var(--bg-subtle)' }}
-                  onClick={() => {
-                    setPriority(p);
-                    if (p === 'high') setColorToken('coral');
-                  }}
-                >
-                  {p === 'high' && <Flame size={12} strokeWidth={1.75} style={{ color: '#DF6E6E' }} />}
-                  {p === 'high' ? 'Urgent' : p === 'normal' ? 'Normal' : 'Low'}
-                </button>
-              ))}
-            </div>
-          </div>
-
-          {/* Inline Subtasks */}
-          <div className="field-group">
-            <span className="field-label">Subtasks</span>
-            {subtasks.length > 0 && (
-              <div className="subtask-list">
-                {subtasks.map((st) => (
-                  <div key={st.id} className="subtask-row">
-                    <button
-                      type="button"
-                      className={`check-ring ${st.completed ? 'checked' : ''}`}
-                      style={{ width: 18, height: 18, minWidth: 18 }}
-                      aria-label={`Toggle subtask ${st.title}`}
-                      onClick={() =>
-                        setSubtasks((prev) =>
-                          prev.map((x) =>
-                            x.id === st.id ? { ...x, completed: !x.completed } : x
-                          )
-                        )
-                      }
-                    />
-                    <span
-                      style={{
-                        flex: 1,
-                        fontSize: 14,
-                        textDecoration: st.completed ? 'line-through' : 'none',
-                        color: st.completed ? 'var(--ink-muted)' : 'var(--ink-primary)',
-                      }}
-                    >
-                      {st.title}
-                    </span>
-                    <button
-                      type="button"
-                      className="header-icon-btn"
-                      style={{ width: 26, height: 26 }}
-                      aria-label={`Remove subtask ${st.title}`}
-                      onClick={() =>
-                        setSubtasks((prev) => prev.filter((x) => x.id !== st.id))
-                      }
-                    >
-                      <X size={13} strokeWidth={1.75} />
-                    </button>
-                  </div>
-                ))}
-              </div>
-            )}
-            <div className="input-row">
-              <input
-                className="text-input"
-                placeholder="Add subtask and press Enter..."
-                value={newSubtaskTitle}
-                onChange={(e) => setNewSubtaskTitle(e.target.value)}
-                onKeyDown={(e) => {
-                  if (e.key === 'Enter') {
-                    e.preventDefault();
-                    addSubtask();
-                  }
+          {/* Collapsible Pro Options (Repeat, Energy, Alerts, Subtasks, Notes) */}
+          <div className="ts-more-wrap">
+            <button
+              type="button"
+              className="collapse-inline-btn"
+              onClick={() => setShowMoreOptions((v) => !v)}
+            >
+              <ChevronDown
+                size={14}
+                strokeWidth={1.75}
+                style={{
+                  transform: showMoreOptions ? 'rotate(180deg)' : 'none',
+                  transition: 'transform 160ms ease-out',
                 }}
               />
-              <button
-                type="button"
-                className="ghost-btn"
-                onClick={addSubtask}
-                aria-label="Add subtask"
-              >
-                <Plus size={15} strokeWidth={1.75} />
-              </button>
-            </div>
+              <span>
+                Repeat, Energy, Alerts &amp; Subtasks
+                {computedRRule ? ` · ${describeRRule(computedRRule)}` : ''}
+              </span>
+            </button>
+
+            {showMoreOptions && (
+              <div className="ts-more-body">
+                {mode === 'scheduled' && (
+                  <>
+                    <div className="field-group">
+                      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+                        <span className="field-label" style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+                          <Zap size={13} strokeWidth={1.75} />
+                          Energy Impact
+                        </span>
+                        {energyPreview && (
+                          <span
+                            className="tnum"
+                            style={{
+                              fontSize: 12,
+                              fontWeight: 600,
+                              color:
+                                energyPreview.after.status === 'over'
+                                  ? '#DF6E6E'
+                                  : energyPreview.after.status === 'warning'
+                                    ? '#D6952A'
+                                    : 'var(--ink-secondary)',
+                            }}
+                          >
+                            {energyPreview.before.usedPoints} →{' '}
+                            {energyPreview.after.usedPoints} / {energyPreview.after.dailyLimit}
+                          </span>
+                        )}
+                      </div>
+                      <div className="chip-row">
+                        {ENERGY_OPTIONS.map((opt) => (
+                          <button
+                            key={opt.value}
+                            type="button"
+                            className={`chip-btn tnum ${energyLevel === opt.value ? 'active' : ''}`}
+                            style={{
+                              background:
+                                energyLevel === opt.value ? undefined : 'var(--bg-subtle)',
+                            }}
+                            onClick={() => setEnergyLevel(opt.value)}
+                          >
+                            {opt.label}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+
+                    <div className="field-group">
+                      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+                        <span className="field-label" style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+                          <Repeat2 size={13} strokeWidth={1.75} />
+                          Repeat
+                        </span>
+                        {computedRRule && (
+                          <span style={{ fontSize: 12, color: 'var(--sky-deep)', fontWeight: 600 }}>
+                            {describeRRule(computedRRule)}
+                          </span>
+                        )}
+                      </div>
+                      <div className="chip-row">
+                        {(
+                          [
+                            { id: 'none', label: 'None' },
+                            { id: 'daily', label: 'Daily' },
+                            { id: 'weekdays', label: 'Weekdays' },
+                            { id: 'weekly', label: 'Weekly' },
+                            { id: 'monthly', label: 'Monthly' },
+                          ] as const
+                        ).map((p) => (
+                          <button
+                            key={p.id}
+                            type="button"
+                            className={`chip-btn ${recPreset === p.id ? 'active' : ''}`}
+                            style={{
+                              background:
+                                recPreset === p.id ? undefined : 'var(--bg-subtle)',
+                            }}
+                            onClick={() => setRecPreset(p.id)}
+                          >
+                            {p.label}
+                          </button>
+                        ))}
+                      </div>
+
+                      {recPreset === 'weekly' && (
+                        <div className="chip-row" style={{ marginTop: 4 }}>
+                          {WEEKDAY_BUTTONS.map((d) => (
+                            <button
+                              key={d.token}
+                              type="button"
+                              className={`chip-btn ${recByDay.includes(d.token) ? 'active' : ''}`}
+                              style={{
+                                minWidth: 34,
+                                justifyContent: 'center',
+                                background: recByDay.includes(d.token)
+                                  ? undefined
+                                  : 'var(--bg-subtle)',
+                              }}
+                              onClick={() => toggleRecDay(d.token)}
+                            >
+                              {d.label}
+                            </button>
+                          ))}
+                        </div>
+                      )}
+
+                      {recPreset !== 'none' && (
+                        <div className="form-grid-2" style={{ marginTop: 6 }}>
+                          <div className="field-group">
+                            <label className="field-label" htmlFor="rec-until-input">
+                              Ends on
+                            </label>
+                            <input
+                              id="rec-until-input"
+                              type="date"
+                              className="text-input tnum"
+                              value={recUntilDate}
+                              onChange={(e) => {
+                                setRecUntilDate(e.target.value);
+                                if (e.target.value) setRecCountStr('');
+                              }}
+                            />
+                          </div>
+                          <div className="field-group">
+                            <label className="field-label" htmlFor="rec-count-input">
+                              Repeat count
+                            </label>
+                            <input
+                              id="rec-count-input"
+                              type="number"
+                              min={1}
+                              max={365}
+                              placeholder="e.g. 10"
+                              className="text-input tnum"
+                              value={recCountStr}
+                              onChange={(e) => {
+                                setRecCountStr(e.target.value);
+                                if (e.target.value) setRecUntilDate('');
+                              }}
+                            />
+                          </div>
+                        </div>
+                      )}
+                    </div>
+
+                    <div className="field-group">
+                      <span className="field-label" style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+                        <Bell size={13} strokeWidth={1.75} />
+                        Alerts
+                      </span>
+                      <div className="chip-row">
+                        {ALERT_OFFSET_CHIPS.map((opt) => (
+                          <button
+                            key={opt.value}
+                            type="button"
+                            className={`chip-btn tnum ${notificationOffsets.includes(opt.value) ? 'active' : ''}`}
+                            style={{
+                              background: notificationOffsets.includes(opt.value)
+                                ? undefined
+                                : 'var(--bg-subtle)',
+                            }}
+                            onClick={() => toggleOffset(opt.value)}
+                          >
+                            {opt.label}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  </>
+                )}
+
+                <div className="field-group">
+                  <span className="field-label">Priority</span>
+                  <div className="chip-row">
+                    {(['high', 'normal', 'low'] as TaskPriority[]).map((p) => (
+                      <button
+                        key={p}
+                        type="button"
+                        className={`chip-btn ${priority === p ? 'active' : ''}`}
+                        style={{
+                          background: priority === p ? undefined : 'var(--bg-subtle)',
+                        }}
+                        onClick={() => {
+                          setPriority(p);
+                          if (p === 'high') setColorToken('coral');
+                        }}
+                      >
+                        {p === 'high' && (
+                          <Flame size={12} strokeWidth={1.75} style={{ color: '#DF6E6E' }} />
+                        )}
+                        {p === 'high' ? 'Urgent' : p === 'normal' ? 'Normal' : 'Low'}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <div className="field-group">
+                  <label className="field-label" htmlFor="task-notes-input">
+                    Notes
+                  </label>
+                  <textarea
+                    id="task-notes-input"
+                    className="text-input"
+                    rows={2}
+                    placeholder="Context, links, or details..."
+                    value={notes}
+                    onChange={(e) => setNotes(e.target.value)}
+                    style={{ resize: 'vertical' }}
+                  />
+                </div>
+
+                <div className="field-group">
+                  <span className="field-label">Subtasks</span>
+                  {subtasks.length > 0 && (
+                    <div className="subtask-list">
+                      {subtasks.map((st) => (
+                        <div key={st.id} className="subtask-row">
+                          <button
+                            type="button"
+                            className={`check-ring ${st.completed ? 'checked' : ''}`}
+                            style={{ width: 18, height: 18, minWidth: 18 }}
+                            aria-label={`Toggle subtask ${st.title}`}
+                            onClick={() =>
+                              setSubtasks((prev) =>
+                                prev.map((x) =>
+                                  x.id === st.id
+                                    ? { ...x, completed: !x.completed }
+                                    : x
+                                )
+                              )
+                            }
+                          />
+                          <span
+                            style={{
+                              flex: 1,
+                              fontSize: 14,
+                              textDecoration: st.completed ? 'line-through' : 'none',
+                              color: st.completed
+                                ? 'var(--ink-muted)'
+                                : 'var(--ink-primary)',
+                            }}
+                          >
+                            {st.title}
+                          </span>
+                          <button
+                            type="button"
+                            className="header-icon-btn"
+                            style={{ width: 26, height: 26 }}
+                            aria-label={`Remove subtask ${st.title}`}
+                            onClick={() =>
+                              setSubtasks((prev) => prev.filter((x) => x.id !== st.id))
+                            }
+                          >
+                            <X size={13} strokeWidth={1.75} />
+                          </button>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                  <div className="input-row">
+                    <input
+                      className="text-input"
+                      placeholder="Add subtask and press Enter..."
+                      value={newSubtaskTitle}
+                      onChange={(e) => setNewSubtaskTitle(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter') {
+                          e.preventDefault();
+                          addSubtask();
+                        }
+                      }}
+                    />
+                    <button
+                      type="button"
+                      className="ghost-btn"
+                      onClick={addSubtask}
+                      aria-label="Add subtask"
+                    >
+                      <Plus size={15} strokeWidth={1.75} />
+                    </button>
+                  </div>
+                </div>
+              </div>
+            )}
           </div>
         </div>
 
         {/* Recurring Scope Prompt Overlay */}
         {pendingScopeAction && (
-          <div className="scope-prompt-bar">
+          <div className="scope-prompt-bar" style={{ margin: '0 18px' }}>
             <span style={{ fontSize: 13, fontWeight: 600, color: 'var(--ink-primary)' }}>
               {pendingScopeAction === 'delete'
                 ? 'Delete recurring block:'
@@ -1061,53 +1328,15 @@ export function TaskSheet({
           </div>
         )}
 
-        {/* Sticky Footer Save Bar (stays above iOS keyboard) */}
-        <div className="sheet-sticky-footer">
-          <div style={{ display: 'flex', gap: 8 }}>
-            {isEditing && initialTask?.id && onDelete && (
-              <button
-                type="button"
-                className="ghost-btn"
-                onClick={() => {
-                  if (isRecurringTarget) {
-                    setPendingScopeAction('delete');
-                  } else {
-                    onDelete({ taskId: initialTask.id!, scope: 'all' });
-                  }
-                }}
-                style={{ color: 'var(--cat-coral)' }}
-                aria-label="Delete task"
-              >
-                <Trash2 size={15} strokeWidth={1.75} />
-              </button>
-            )}
-            {isEditing &&
-              initialTask?.id &&
-              mode === 'scheduled' &&
-              !initialTask.completed &&
-              onStartFocus && (
-                <button
-                  type="button"
-                  className="subtle-pill-btn"
-                  onClick={() => {
-                    onStartFocus(initialTask as Task);
-                    onClose();
-                  }}
-                >
-                  <Play size={14} strokeWidth={1.75} />
-                  <span>Focus</span>
-                </button>
-              )}
-          </div>
-
-          <div style={{ display: 'flex', gap: 8 }}>
-            <button type="button" className="ghost-btn" onClick={onClose}>
-              Cancel
-            </button>
-            <button type="submit" className="sky-btn">
-              {isEditing ? 'Save Changes' : 'Add Task'}
-            </button>
-          </div>
+        {/* Full-Width Continue / Add Task Pill Footer */}
+        <div className="ts-footer">
+          <button
+            type="submit"
+            className="ts-submit-pill"
+            style={{ backgroundColor: colorStyle.solid }}
+          >
+            {isEditing ? 'Save Changes' : 'Add Task'}
+          </button>
         </div>
       </form>
     </div>

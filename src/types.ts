@@ -114,3 +114,25 @@ export interface UndoToastItem {
   message: string;
   onUndo: () => void;
 }
+
+export interface BlueprintItemSnapshot {
+  title: string;
+  notes?: string;
+  priority: TaskPriority;
+  category: TaskCategory;
+  startMinutes: number | null;
+  durationMinutes: number;
+  isAllDay?: boolean;
+  energyLevel?: EnergyLevel;
+  iconKey?: string | null;
+  colorToken?: CategoryColorToken;
+  notificationOffsets?: number[];
+  subtasks?: SubtaskItem[];
+}
+
+export interface DayBlueprint {
+  id: string;
+  name: string;
+  items: BlueprintItemSnapshot[];
+  createdAt: string;
+}

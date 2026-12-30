@@ -5,8 +5,10 @@ import {
   ChevronLeft,
   ChevronRight,
   Flame,
+  Layers,
   Plus,
   SlidersHorizontal,
+  Sparkles,
 } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AlertsView } from './components/AlertsView';
@@ -14,38 +16,53 @@ import { FocusBanner } from './components/FocusBanner';
 import { HabitSheet } from './components/HabitSheet';
 import { HabitsView } from './components/HabitsView';
 import { ReminderToast } from './components/ReminderToast';
-import { TaskSheet } from './components/TaskSheet';
+import { AIIntakeSheet } from './components/sheets/AIIntakeSheet';
+import { BlueprintSheet } from './components/sheets/BlueprintSheet';
+import { ReplanSheet } from './components/sheets/ReplanSheet';
+import {
+  TaskSheet,
+  type TaskSheetDeletePayload,
+  type TaskSheetSavePayload,
+} from './components/sheets/TaskSheet';
 import { TasksView } from './components/TasksView';
 import { DateJumpDrawer } from './components/timeline/DateJumpDrawer';
+import { DesktopInboxRail } from './components/timeline/DesktopInboxRail';
 import { EnergyAndAllDayStrip } from './components/timeline/EnergyAndAllDayStrip';
 import { VerticalTimeline } from './components/timeline/VerticalTimeline';
 import { UndoToast } from './components/UndoToast';
 import { DEFAULT_SETTINGS } from './constants';
 import { createSeedData } from './data/seed';
 import { usePersistentState } from './hooks/usePersistentState';
+import type { SanitizedIntakeDraft } from './lib/ai/sanitize';
 import {
   buildRecurringExceptionPayload,
   calculateDailyEnergy,
   expandOccurrences,
+  findOverdueItems,
   formatDurationEditorial,
   getDayBoundsUtc,
   minutesFromDayStart,
   minutesToHHMM,
   resolveColorTokenStyle,
+  splitSeriesHelper,
   toScheduledItemsFromState,
   type ExpandedOccurrence,
+  type OverdueOccurrenceItem,
+  type ParsedQuickAdd,
+  type QuickAddHistoryItem,
 } from './lib/schedule';
 import type {
   ActiveFocusSession,
   AppSettings,
   AppTab,
+  BlueprintItemSnapshot,
   CreateRequestPayload,
+  DayBlueprint,
   DueReminder,
   EnergySettingsState,
   Habit,
   Task,
   TaskCategory,
-  TaskPriority,
   UndoToastItem,
 } from './types';
 import {
@@ -75,6 +92,15 @@ const DEFAULT_ENERGY_SETTINGS: EnergySettingsState = {
   weekdayOverrides: {},
 };
 
+const COLOR_TO_LEGACY_CATEGORY: Record<string, TaskCategory> = {
+  sky: 'work',
+  indigo: 'deep',
+  mint: 'health',
+  amber: 'errands',
+  lavender: 'personal',
+  coral: 'work',
+};
+
 export function App() {
   const initialSeed = useMemo(() => createSeedData(), []);
   const [tasks, setTasks] = usePersistentState<Task[]>(
@@ -84,6 +110,10 @@ export function App() {
   const [habits, setHabits] = usePersistentState<Habit[]>(
     'cadence.habits.v1',
     initialSeed.habits
+  );
+  const [blueprints, setBlueprints] = usePersistentState<DayBlueprint[]>(
+    'cadence.blueprints.v1',
+    []
   );
   const [rawSettings, setRawSettings] = usePersistentState<AppSettings>(
     'cadence.settings.v1',
@@ -128,6 +158,9 @@ export function App() {
   const [sheetTask, setSheetTask] = useState<Partial<Task> | null>(null);
   const [editingHabit, setEditingHabit] = useState<Habit | null>(null);
   const [isDateJumpOpen, setIsDateJumpOpen] = useState(false);
+  const [isBlueprintOpen, setIsBlueprintOpen] = useState(false);
+  const [isReplanOpen, setIsReplanOpen] = useState(false);
+  const [isAIIntakeOpen, setIsAIIntakeOpen] = useState(false);
   const [focusSession, setFocusSession] = useState<ActiveFocusSession | null>(null);
   const [activeReminders, setActiveReminders] = useState<DueReminder[]>([]);
   const [undoToast, setUndoToast] = useState<UndoToastItem | null>(null);
@@ -248,7 +281,6 @@ export function App() {
   );
   const weekDays = useMemo(() => getWeekDays(selectedDateKey), [selectedDateKey]);
 
-  // Turn 2 pure scheduling & recurrence model
   const scheduledItems = useMemo(
     () => toScheduledItemsFromState(tasks, habits, timezone),
     [tasks, habits, timezone]
@@ -267,6 +299,22 @@ export function App() {
       timezone
     );
   }, [scheduledItems, selectedDayBounds, timezone]);
+
+  const dayScheduledItems = useMemo(
+    () =>
+      dayOccurrences.map((o) => ({
+        id: o.sourceId,
+        title: o.title,
+        completed: o.completed,
+        dtstartLocal: o.localStart.slice(0, 19),
+        timezone: o.timezone,
+        durationMinutes: o.durationMinutes,
+        isAllDay: o.isAllDay,
+        energyLevel: o.energyLevel,
+        energyPointsOverride: o.energyPointsOverride,
+      })),
+    [dayOccurrences]
+  );
 
   const allDayOccurrences = useMemo(
     () => dayOccurrences.filter((o) => o.isAllDay),
@@ -296,7 +344,6 @@ export function App() {
     );
   }, [dayOccurrences, energySettings, selectedDateKey]);
 
-  // 7-day week strip dots powered by expandOccurrences (recurring + standalone)
   const categoryDotsByDate = useMemo(() => {
     const first = weekDays[0]?.dateKey ?? selectedDateKey;
     const last = weekDays[weekDays.length - 1]?.dateKey ?? selectedDateKey;
@@ -338,16 +385,45 @@ export function App() {
     );
   }, [tasks]);
 
-  const rolloverTasks = useMemo(() => {
-    return tasks.filter(
-      (t) =>
-        !t.completed &&
-        !t.rrule &&
-        !t.isCancelled &&
-        t.scheduledDate !== null &&
-        t.scheduledDate < todayKey
-    );
-  }, [tasks, todayKey]);
+  const overdueItems = useMemo(
+    () => findOverdueItems(tasks, todayKey, timezone, 14),
+    [tasks, todayKey, timezone]
+  );
+
+  const todayBusyBlocks = useMemo(() => {
+    const bounds = getDayBoundsUtc(todayKey, timezone);
+    return expandOccurrences(
+      scheduledItems,
+      bounds.startAt,
+      bounds.endAt,
+      timezone
+    )
+      .filter((o) => !o.isAllDay)
+      .map((o) => ({
+        id: o.instanceId,
+        startAt: o.startAt,
+        endAt: o.endAt,
+      }));
+  }, [scheduledItems, todayKey, timezone]);
+
+  const recentHistory = useMemo<QuickAddHistoryItem[]>(() => {
+    const seen = new Set<string>();
+    const list: QuickAddHistoryItem[] = [];
+    for (const t of tasks) {
+      const k = t.title.trim().toLowerCase();
+      if (!k || seen.has(k)) continue;
+      seen.add(k);
+      list.push({
+        title: t.title,
+        iconKey: t.iconKey,
+        colorToken: t.colorToken,
+        durationMinutes: t.durationMinutes,
+        energyLevel: t.energyLevel,
+        notificationOffsets: t.notificationOffsets,
+      });
+    }
+    return list;
+  }, [tasks]);
 
   const habitsRemainingToday = useMemo(() => {
     return habits.filter((h) => !h.completedDates.includes(todayKey)).length;
@@ -382,7 +458,6 @@ export function App() {
     }));
   };
 
-  // Standardized creation contract across FAB, Free Gaps, and All-Day strip
   const handleRequestCreate = useCallback(
     (payload: CreateRequestPayload) => {
       setSheetTask({
@@ -422,49 +497,6 @@ export function App() {
     [tasks, setTasks, showUndoToast]
   );
 
-  const handleSaveTask = (
-    data: Omit<Task, 'id' | 'createdAt'> & { id?: string }
-  ) => {
-    if (data.id) {
-      setTasks((prev) =>
-        prev.map((t) => (t.id === data.id ? { ...t, ...data } : t))
-      );
-    } else {
-      const created: Task = {
-        ...data,
-        id: makeId('task'),
-        createdAt: new Date().toISOString(),
-      };
-      setTasks((prev) => [created, ...prev]);
-    }
-    recordChainedEnd(
-      data.scheduledDate,
-      data.startMinutes,
-      data.durationMinutes,
-      data.isAllDay
-    );
-    setSheetTask(null);
-  };
-
-  const handleDeleteTask = (taskId: string) => {
-    const prevSnapshot = tasks;
-    const target = tasks.find((t) => t.id === taskId);
-    if (target?.seriesId && target?.occurrenceKey) {
-      // Mark recurring exception row as cancelled instead of losing cancellation guard
-      setTasks((prev) =>
-        prev.map((t) => (t.id === taskId ? { ...t, isCancelled: true } : t))
-      );
-    } else {
-      setTasks((prev) => prev.filter((t) => t.id !== taskId));
-    }
-    if (focusSession?.taskId === taskId) setFocusSession(null);
-    setSheetTask(null);
-    if (target) {
-      showUndoToast(`Deleted "${target.title}"`, () => setTasks(prevSnapshot));
-    }
-  };
-
-  // Upsert or update a recurring exception safely without mutating master rule
   const upsertRecurringException = useCallback(
     (occ: ExpandedOccurrence, patch: Partial<Task>) => {
       const seriesId = occ.seriesId ?? occ.sourceId;
@@ -522,6 +554,204 @@ export function App() {
     },
     [tasks, selectedDateKey, selectedDayBounds.startAt, setTasks]
   );
+
+  const handleSaveTaskSheet = ({ taskData, scope }: TaskSheetSavePayload) => {
+    const prevSnapshot = tasks;
+
+    // Editing a recurring occurrence with explicit split scope
+    if (scope && (taskData.seriesId || taskData.rrule)) {
+      const seriesId = taskData.seriesId ?? taskData.id;
+      const master = tasks.find((t) => t.id === seriesId);
+
+      if (master && scope === 'this_only' && taskData.occurrenceKey) {
+        const existingExc = tasks.find(
+          (t) =>
+            t.isException &&
+            t.seriesId === master.id &&
+            t.occurrenceKey === taskData.occurrenceKey
+        );
+        if (existingExc) {
+          setTasks((prev) =>
+            prev.map((t) =>
+              t.id === existingExc.id ? { ...t, ...taskData, rrule: null } : t
+            )
+          );
+        } else {
+          const createdExc: Task = {
+            ...taskData,
+            id: makeId('exc'),
+            rrule: null,
+            seriesId: master.id,
+            isException: true,
+            createdAt: new Date().toISOString(),
+          };
+          setTasks((prev) => [...prev, createdExc]);
+        }
+        showUndoToast(`Updated "${taskData.title}"`, () => setTasks(prevSnapshot));
+        setSheetTask(null);
+        return;
+      }
+
+      if (master && scope === 'this_and_future') {
+        const dateStr = taskData.scheduledDate ?? selectedDateKey;
+        const startMin = taskData.startMinutes ?? 540;
+        const splitResult = splitSeriesHelper({
+          master: {
+            id: master.id,
+            title: master.title,
+            completed: master.completed,
+            rrule: master.rrule ?? null,
+            timezone: master.timezone ?? timezone,
+            dtstartLocal: master.dtstartLocal ?? null,
+            durationMinutes: master.durationMinutes,
+          },
+          occurrenceKey: taskData.occurrenceKey ?? `${dateStr}T${minutesToHHMM(startMin)}`,
+          occurrenceStartAt: `${dateStr}T${minutesToHHMM(startMin)}:00Z`,
+          patch: {
+            title: taskData.title,
+            durationMinutes: taskData.durationMinutes,
+            rrule: taskData.rrule ?? master.rrule,
+          },
+          mode: 'this_and_future',
+        });
+
+        if (splitResult.mode === 'this_and_future') {
+          const newMaster: Task = {
+            ...taskData,
+            id: makeId('task'),
+            seriesId: null,
+            occurrenceKey: null,
+            isException: false,
+            rrule: taskData.rrule ?? master.rrule ?? null,
+            createdAt: new Date().toISOString(),
+          };
+          setTasks((prev) => [
+            ...prev.map((t) =>
+              t.id === master.id ? { ...t, rrule: splitResult.masterUpdate.rrule } : t
+            ),
+            newMaster,
+          ]);
+          showUndoToast(`Updated future occurrences`, () => setTasks(prevSnapshot));
+          setSheetTask(null);
+          return;
+        }
+      }
+
+      if (master && scope === 'all') {
+        setTasks((prev) =>
+          prev.map((t) =>
+            t.id === master.id
+              ? {
+                  ...t,
+                  ...taskData,
+                  id: master.id,
+                  seriesId: null,
+                  occurrenceKey: null,
+                  isException: false,
+                  rrule: taskData.rrule ?? master.rrule,
+                }
+              : t
+          )
+        );
+        showUndoToast(`Updated all occurrences`, () => setTasks(prevSnapshot));
+        setSheetTask(null);
+        return;
+      }
+    }
+
+    if (taskData.id) {
+      setTasks((prev) =>
+        prev.map((t) => (t.id === taskData.id ? { ...t, ...taskData } : t))
+      );
+    } else {
+      const created: Task = {
+        ...taskData,
+        id: makeId('task'),
+        createdAt: new Date().toISOString(),
+      };
+      setTasks((prev) => [created, ...prev]);
+    }
+    recordChainedEnd(
+      taskData.scheduledDate,
+      taskData.startMinutes,
+      taskData.durationMinutes,
+      taskData.isAllDay
+    );
+    setSheetTask(null);
+  };
+
+  const handleDeleteTaskSheet = ({
+    taskId,
+    seriesId,
+    occurrenceKey,
+    scope,
+  }: TaskSheetDeletePayload) => {
+    const prevSnapshot = tasks;
+    const masterId = seriesId ?? taskId;
+
+    if (scope === 'this_only' && seriesId && occurrenceKey) {
+      const existingExc = tasks.find(
+        (t) =>
+          t.isException &&
+          t.seriesId === seriesId &&
+          t.occurrenceKey === occurrenceKey
+      );
+      if (existingExc) {
+        setTasks((prev) =>
+          prev.map((t) => (t.id === existingExc.id ? { ...t, isCancelled: true } : t))
+        );
+      } else {
+        const master = tasks.find((t) => t.id === seriesId);
+        if (master) {
+          const cancelledExc: Task = {
+            ...master,
+            id: makeId('exc'),
+            rrule: null,
+            seriesId,
+            occurrenceKey,
+            isException: true,
+            isCancelled: true,
+            createdAt: new Date().toISOString(),
+          };
+          setTasks((prev) => [...prev, cancelledExc]);
+        }
+      }
+      showUndoToast('Skipped occurrence', () => setTasks(prevSnapshot));
+    } else if (scope === 'this_and_future' && seriesId) {
+      const master = tasks.find((t) => t.id === seriesId);
+      if (master?.rrule) {
+        const datePart = occurrenceKey?.slice(0, 10) ?? selectedDateKey;
+        const split = splitSeriesHelper({
+          master: {
+            id: master.id,
+            title: master.title,
+            completed: master.completed,
+            rrule: master.rrule,
+          },
+          occurrenceKey: occurrenceKey ?? datePart,
+          occurrenceStartAt: `${datePart}T00:00:00Z`,
+          patch: {},
+          mode: 'this_and_future',
+        });
+        if (split.mode === 'this_and_future') {
+          setTasks((prev) =>
+            prev.map((t) =>
+              t.id === master.id ? { ...t, rrule: split.masterUpdate.rrule } : t
+            )
+          );
+        }
+      }
+      showUndoToast('Removed future occurrences', () => setTasks(prevSnapshot));
+    } else {
+      setTasks((prev) =>
+        prev.filter((t) => t.id !== masterId && t.seriesId !== masterId)
+      );
+      showUndoToast('Deleted block', () => setTasks(prevSnapshot));
+    }
+
+    if (focusSession?.taskId === taskId) setFocusSession(null);
+    setSheetTask(null);
+  };
 
   const handleToggleOccurrenceComplete = useCallback(
     (occ: ExpandedOccurrence) => {
@@ -673,11 +903,9 @@ export function App() {
           );
           setSheetTask({
             ...master,
-            id: undefined,
-            rrule: null,
+            id: master.id,
             seriesId,
             occurrenceKey: occ.occurrenceKey,
-            isException: true,
             scheduledDate: selectedDateKey,
             startMinutes: occStartMin,
             durationMinutes: occ.durationMinutes,
@@ -702,6 +930,7 @@ export function App() {
               ...t,
               scheduledDate: selectedDateKey,
               startMinutes,
+              dtstartLocal: `${selectedDateKey}T${minutesToHHMM(startMinutes)}:00`,
               reminderMinutesBefore: t.reminderMinutesBefore ?? 15,
             }
           : t
@@ -735,60 +964,265 @@ export function App() {
     setActiveTab('today');
   };
 
-  const handleQuickAddTask = (payload: {
-    title: string;
-    category: TaskCategory;
-    priority: TaskPriority;
-    durationMinutes: number;
-    scheduleToday: boolean;
-  }) => {
-    const minStart = settings.dayStartHour * 60;
-    const maxEnd = settings.dayEndHour * 60;
-    const todayBlocks = tasks.filter(
-      (t) => t.scheduledDate === todayKey && t.startMinutes !== null
-    );
-    const preferred =
-      lastScheduledEndByDate[todayKey] ??
-      Math.max(minStart, getMinutesSinceMidnight() + 15);
-    const slot = payload.scheduleToday
-      ? findNextOpenSlot(
-          todayBlocks,
-          preferred,
-          payload.durationMinutes,
-          minStart,
-          maxEnd,
-          habits
-        )
-      : null;
+  const handleQuickAddParsed = (
+    parsed: ParsedQuickAdd,
+    scheduleDirectly: boolean
+  ) => {
+    const targetDate = parsed.date ?? todayKey;
+    const isAllDay = scheduleDirectly && parsed.isAllDay;
+    const isTimed = scheduleDirectly && !parsed.isAllDay;
 
+    let slot = parsed.startTime;
+    if (isTimed && slot === null) {
+      const minStart = settings.dayStartHour * 60;
+      const maxEnd = settings.dayEndHour * 60;
+      const dateBlocks = tasks.filter(
+        (t) => t.scheduledDate === targetDate && t.startMinutes !== null
+      );
+      slot = findNextOpenSlot(
+        dateBlocks,
+        Math.max(minStart, getMinutesSinceMidnight() + 15),
+        parsed.durationMinutes ?? 30,
+        minStart,
+        maxEnd,
+        habits
+      );
+    }
+
+    const dur = parsed.durationMinutes ?? 30;
     const created: Task = {
       id: makeId('task'),
-      title: payload.title,
+      title: parsed.cleanTitle,
       completed: false,
-      priority: payload.priority,
-      category: payload.category,
-      scheduledDate: payload.scheduleToday ? todayKey : null,
-      startMinutes: slot,
-      durationMinutes: payload.durationMinutes,
-      reminderMinutesBefore: payload.scheduleToday ? 15 : null,
+      priority: parsed.colorToken === 'coral' ? 'high' : 'normal',
+      category: COLOR_TO_LEGACY_CATEGORY[parsed.colorToken] ?? 'work',
+      scheduledDate: isAllDay || isTimed ? targetDate : null,
+      startMinutes: isAllDay ? 0 : isTimed ? slot : null,
+      durationMinutes: dur,
+      reminderMinutesBefore:
+        isTimed && parsed.notificationOffsets.length > 0
+          ? ((parsed.notificationOffsets[0] === 0 ||
+            parsed.notificationOffsets[0] === 5 ||
+            parsed.notificationOffsets[0] === 15 ||
+            parsed.notificationOffsets[0] === 30
+              ? parsed.notificationOffsets[0]
+              : 15) as Task['reminderMinutesBefore'])
+          : isTimed
+            ? 15
+            : null,
+      isAllDay,
+      rrule: parsed.rrule,
+      dtstartLocal:
+        isAllDay || isTimed
+          ? `${targetDate}T${isAllDay ? '00:00' : minutesToHHMM(slot ?? 540)}:00`
+          : null,
+      timezone,
+      energyLevel: parsed.energyLevel ?? 0,
+      iconKey: parsed.iconKey,
+      colorToken: parsed.colorToken,
+      notificationOffsets: parsed.notificationOffsets,
       createdAt: new Date().toISOString(),
     };
     setTasks((prev) => [created, ...prev]);
-    if (payload.scheduleToday && slot !== null) {
-      recordChainedEnd(todayKey, slot, payload.durationMinutes);
+    if (isTimed && slot !== null) {
+      recordChainedEnd(targetDate, slot, dur);
     }
   };
 
-  const handleRolloverTasks = () => {
-    setTasks((prev) =>
-      prev.map((t) =>
-        !t.completed &&
-        !t.rrule &&
-        t.scheduledDate !== null &&
-        t.scheduledDate < todayKey
-          ? { ...t, scheduledDate: todayKey }
-          : t
-      )
+  // Blueprints & Duplicate Day handlers
+  const handleSaveBlueprint = (name: string, items: BlueprintItemSnapshot[]) => {
+    const bp: DayBlueprint = {
+      id: makeId('bp'),
+      name,
+      items,
+      createdAt: new Date().toISOString(),
+    };
+    setBlueprints((prev) => [bp, ...prev]);
+    showUndoToast(`Saved blueprint "${name}"`, () =>
+      setBlueprints((prev) => prev.filter((b) => b.id !== bp.id))
+    );
+  };
+
+  const handleApplyBlueprintItems = (
+    items: BlueprintItemSnapshot[],
+    sourceLabel: string
+  ) => {
+    const prevSnapshot = tasks;
+    const created: Task[] = items.map((item) => ({
+      id: makeId('task'),
+      title: item.title,
+      notes: item.notes,
+      completed: false,
+      priority: item.priority,
+      category: item.category,
+      scheduledDate: selectedDateKey,
+      startMinutes: item.isAllDay ? 0 : item.startMinutes,
+      durationMinutes: item.durationMinutes,
+      reminderMinutesBefore: item.isAllDay ? null : 15,
+      isAllDay: item.isAllDay,
+      dtstartLocal: `${selectedDateKey}T${item.isAllDay ? '00:00' : minutesToHHMM(item.startMinutes ?? 540)}:00`,
+      timezone,
+      energyLevel: item.energyLevel ?? 0,
+      iconKey: item.iconKey,
+      colorToken: item.colorToken,
+      notificationOffsets: item.notificationOffsets ?? [],
+      subtasks: item.subtasks ?? [],
+      createdAt: new Date().toISOString(),
+    }));
+    setTasks((prev) => [...created, ...prev]);
+    showUndoToast(
+      `Applied ${created.length} blocks from ${sourceLabel}`,
+      () => setTasks(prevSnapshot)
+    );
+  };
+
+  // Replan Triage handlers
+  const applyReplanToDate = (
+    item: OverdueOccurrenceItem,
+    targetDate: string,
+    targetStartMin: number | null
+  ) => {
+    const prevSnapshot = tasks;
+    if (item.task.rrule && item.occurrence?.occurrenceKey) {
+      // Skip the overdue instance and create a clean block on targetDate if scheduled
+      const cancelledExc: Task = {
+        ...item.task,
+        id: makeId('exc'),
+        rrule: null,
+        seriesId: item.task.id,
+        occurrenceKey: item.occurrence.occurrenceKey,
+        isException: true,
+        isCancelled: true,
+        createdAt: new Date().toISOString(),
+      };
+      if (targetStartMin !== null) {
+        const rescheduled: Task = {
+          ...item.task,
+          id: makeId('task'),
+          rrule: null,
+          seriesId: null,
+          occurrenceKey: null,
+          isException: false,
+          scheduledDate: targetDate,
+          startMinutes: targetStartMin,
+          dtstartLocal: `${targetDate}T${minutesToHHMM(targetStartMin)}:00`,
+          createdAt: new Date().toISOString(),
+        };
+        setTasks((prev) => [...prev, cancelledExc, rescheduled]);
+      } else {
+        setTasks((prev) => [...prev, cancelledExc]);
+      }
+    } else {
+      setTasks((prev) =>
+        prev.map((t) =>
+          t.id === item.task.id
+            ? {
+                ...t,
+                scheduledDate: targetStartMin !== null ? targetDate : null,
+                startMinutes: targetStartMin,
+                dtstartLocal:
+                  targetStartMin !== null
+                    ? `${targetDate}T${minutesToHHMM(targetStartMin)}:00`
+                    : null,
+              }
+            : t
+        )
+      );
+    }
+    showUndoToast(`Replanned "${item.task.title}"`, () => setTasks(prevSnapshot));
+  };
+
+  const handleAutoFitAllOverdue = (
+    assignments: Array<{ item: OverdueOccurrenceItem; startMinutes: number }>
+  ) => {
+    const prevSnapshot = tasks;
+    let nextTasks = tasks.slice();
+
+    for (const { item, startMinutes } of assignments) {
+      if (item.task.rrule && item.occurrence?.occurrenceKey) {
+        nextTasks.push(
+          {
+            ...item.task,
+            id: makeId('exc'),
+            rrule: null,
+            seriesId: item.task.id,
+            occurrenceKey: item.occurrence.occurrenceKey,
+            isException: true,
+            isCancelled: true,
+            createdAt: new Date().toISOString(),
+          },
+          {
+            ...item.task,
+            id: makeId('task'),
+            rrule: null,
+            seriesId: null,
+            occurrenceKey: null,
+            isException: false,
+            scheduledDate: todayKey,
+            startMinutes,
+            dtstartLocal: `${todayKey}T${minutesToHHMM(startMinutes)}:00`,
+            createdAt: new Date().toISOString(),
+          }
+        );
+      } else {
+        nextTasks = nextTasks.map((t) =>
+          t.id === item.task.id
+            ? {
+                ...t,
+                scheduledDate: todayKey,
+                startMinutes,
+                dtstartLocal: `${todayKey}T${minutesToHHMM(startMinutes)}:00`,
+              }
+            : t
+        );
+      }
+    }
+
+    setTasks(nextTasks);
+    showUndoToast(`Auto-fit ${assignments.length} tasks today`, () =>
+      setTasks(prevSnapshot)
+    );
+  };
+
+  const handleSaveAIDrafts = (drafts: SanitizedIntakeDraft[]) => {
+    const prevSnapshot = tasks;
+    const created: Task[] = drafts.map((d) => ({
+      id: makeId('task'),
+      title: d.title,
+      notes: d.notes ?? undefined,
+      completed: false,
+      priority: d.colorToken === 'coral' ? 'high' : 'normal',
+      category: COLOR_TO_LEGACY_CATEGORY[d.colorToken] ?? 'work',
+      scheduledDate: d.date,
+      startMinutes: d.isAllDay ? 0 : d.startTime,
+      durationMinutes: d.durationMinutes,
+      reminderMinutesBefore:
+        !d.isAllDay && d.startTime !== null
+          ? ((d.notificationOffsets[0] === 0 ||
+            d.notificationOffsets[0] === 5 ||
+            d.notificationOffsets[0] === 15 ||
+            d.notificationOffsets[0] === 30
+              ? d.notificationOffsets[0]
+              : 15) as Task['reminderMinutesBefore'])
+          : null,
+      isAllDay: d.isAllDay,
+      rrule: d.rrule,
+      dtstartLocal: d.date
+        ? `${d.date}T${d.isAllDay ? '00:00' : minutesToHHMM(d.startTime ?? 540)}:00`
+        : null,
+      timezone,
+      energyLevel: d.energyLevel,
+      iconKey: d.iconKey,
+      colorToken: d.colorToken,
+      notificationOffsets: d.notificationOffsets,
+      subtasks: d.subtasks,
+      createdAt: new Date().toISOString(),
+    }));
+
+    setTasks((prev) => [...created, ...prev]);
+    showUndoToast(
+      `Added ${created.length} ${created.length === 1 ? 'task' : 'tasks'}`,
+      () => setTasks(prevSnapshot)
     );
   };
 
@@ -913,7 +1347,7 @@ export function App() {
   };
 
   const handleExportBackup = () => {
-    const payload = JSON.stringify({ tasks, habits, settings }, null, 2);
+    const payload = JSON.stringify({ tasks, habits, blueprints, settings }, null, 2);
     const blob = new Blob([payload], { type: 'application/json' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
@@ -931,10 +1365,12 @@ export function App() {
       const parsed = JSON.parse(text) as {
         tasks?: Task[];
         habits?: Habit[];
+        blueprints?: DayBlueprint[];
         settings?: AppSettings;
       };
       if (Array.isArray(parsed.tasks)) setTasks(parsed.tasks);
       if (Array.isArray(parsed.habits)) setHabits(parsed.habits);
+      if (Array.isArray(parsed.blueprints)) setBlueprints(parsed.blueprints);
       if (parsed.settings) {
         setSettings({ ...DEFAULT_SETTINGS, ...parsed.settings, theme: 'light' });
       }
@@ -945,7 +1381,7 @@ export function App() {
 
   const secondaryHeaderLabel =
     activeTab === 'tasks'
-      ? 'Tasks'
+      ? 'Inbox'
       : activeTab === 'habits'
         ? 'Habits'
         : activeTab === 'alerts'
@@ -953,7 +1389,7 @@ export function App() {
           : null;
 
   return (
-    <div className="app-shell">
+    <div className={`app-shell ${activeTab === 'today' ? 'desktop-split-enabled' : ''}`}>
       <ReminderToast
         reminders={activeReminders}
         onComplete={handleReminderComplete}
@@ -990,6 +1426,25 @@ export function App() {
                   }}
                 >
                   Today
+                </button>
+              )}
+              <button
+                type="button"
+                className="ai-header-pill"
+                aria-label="Open AI Intake"
+                onClick={() => setIsAIIntakeOpen(true)}
+              >
+                <Sparkles size={13} strokeWidth={1.75} />
+                <span>AI</span>
+              </button>
+              {activeTab === 'today' && (
+                <button
+                  type="button"
+                  className="header-icon-btn"
+                  aria-label="Open Blueprints and Duplicate Day"
+                  onClick={() => setIsBlueprintOpen(true)}
+                >
+                  <Layers size={17} strokeWidth={1.75} />
                 </button>
               )}
               {activeTab !== 'alerts' && (
@@ -1105,55 +1560,69 @@ export function App() {
         )}
 
         {activeTab === 'today' && (
-          <>
-            <EnergyAndAllDayStrip
-              selectedDateKey={selectedDateKey}
-              energySummary={energySummary}
-              energySettings={energySettings}
-              allDayOccurrences={allDayOccurrences}
-              anytimeHabits={anytimeHabits}
-              onUpdateEnergySettings={(patch) =>
-                setRawEnergySettings((prev) => ({
-                  ...DEFAULT_ENERGY_SETTINGS,
-                  ...prev,
-                  ...patch,
-                }))
-              }
-              onToggleOccurrenceComplete={handleToggleOccurrenceComplete}
-              onOpenOccurrence={handleOpenOccurrence}
-              onToggleAnytimeHabit={handleToggleHabitDate}
-              onEditAnytimeHabit={(habit) => setEditingHabit(habit)}
-              onRequestCreate={handleRequestCreate}
-            />
+          <div className="desktop-split-layout">
+            <div className="desktop-split-main">
+              <EnergyAndAllDayStrip
+                selectedDateKey={selectedDateKey}
+                energySummary={energySummary}
+                energySettings={energySettings}
+                allDayOccurrences={allDayOccurrences}
+                anytimeHabits={anytimeHabits}
+                onUpdateEnergySettings={(patch) =>
+                  setRawEnergySettings((prev) => ({
+                    ...DEFAULT_ENERGY_SETTINGS,
+                    ...prev,
+                    ...patch,
+                  }))
+                }
+                onToggleOccurrenceComplete={handleToggleOccurrenceComplete}
+                onOpenOccurrence={handleOpenOccurrence}
+                onToggleAnytimeHabit={handleToggleHabitDate}
+                onEditAnytimeHabit={(habit) => setEditingHabit(habit)}
+                onRequestCreate={handleRequestCreate}
+              />
 
-            <VerticalTimeline
-              selectedDateKey={selectedDateKey}
+              <VerticalTimeline
+                selectedDateKey={selectedDateKey}
+                todayKey={todayKey}
+                timezone={timezone}
+                dayStartHour={settings.dayStartHour}
+                dayEndHour={settings.dayEndHour}
+                occurrences={dayOccurrences}
+                unscheduledTasks={unscheduledTasks}
+                overdueCount={overdueItems.length}
+                onToggleComplete={handleToggleOccurrenceComplete}
+                onOpenOccurrence={handleOpenOccurrence}
+                onMoveOccurrence={handleMoveOccurrence}
+                onResizeOccurrence={handleResizeOccurrence}
+                onEditUnscheduledTask={(task) => setSheetTask(task)}
+                onAutoScheduleTask={handleAutoScheduleTask}
+                onOpenReplan={() => setIsReplanOpen(true)}
+                onRequestCreate={handleRequestCreate}
+              />
+            </div>
+
+            <DesktopInboxRail
+              tasks={unscheduledTasks}
               todayKey={todayKey}
               timezone={timezone}
-              dayStartHour={settings.dayStartHour}
-              dayEndHour={settings.dayEndHour}
-              occurrences={dayOccurrences}
-              unscheduledTasks={unscheduledTasks}
-              rolloverCount={rolloverTasks.length}
-              onToggleComplete={handleToggleOccurrenceComplete}
-              onOpenOccurrence={handleOpenOccurrence}
-              onMoveOccurrence={handleMoveOccurrence}
-              onResizeOccurrence={handleResizeOccurrence}
-              onEditUnscheduledTask={(task) => setSheetTask(task)}
+              onQuickAddParsed={handleQuickAddParsed}
+              onToggleTask={handleToggleTask}
+              onEditTask={(task) => setSheetTask(task)}
               onAutoScheduleTask={handleAutoScheduleTask}
-              onRolloverTasks={handleRolloverTasks}
-              onRequestCreate={handleRequestCreate}
             />
-          </>
+          </div>
         )}
 
         {activeTab === 'tasks' && (
           <TasksView
             tasks={tasks}
-            onQuickAdd={handleQuickAddTask}
+            timezone={timezone}
+            onQuickAddParsed={handleQuickAddParsed}
             onToggleTask={handleToggleTask}
             onEditTask={(task) => setSheetTask(task)}
             onAutoScheduleTask={handleAutoScheduleTask}
+            onOpenAIIntake={() => setIsAIIntakeOpen(true)}
           />
         )}
 
@@ -1259,15 +1728,81 @@ export function App() {
         onClose={() => setIsDateJumpOpen(false)}
       />
 
+      <BlueprintSheet
+        isOpen={isBlueprintOpen}
+        selectedDateKey={selectedDateKey}
+        todayKey={todayKey}
+        blueprints={blueprints}
+        existingDayOccurrences={dayOccurrences}
+        allTasks={tasks}
+        onClose={() => setIsBlueprintOpen(false)}
+        onSaveBlueprint={handleSaveBlueprint}
+        onDeleteBlueprint={(bpId) =>
+          setBlueprints((prev) => prev.filter((b) => b.id !== bpId))
+        }
+        onApplyItems={handleApplyBlueprintItems}
+      />
+
+      <ReplanSheet
+        isOpen={isReplanOpen}
+        todayKey={todayKey}
+        timezone={timezone}
+        overdueItems={overdueItems}
+        todayBusyBlocks={todayBusyBlocks}
+        dayStartHour={settings.dayStartHour}
+        dayEndHour={settings.dayEndHour}
+        onClose={() => setIsReplanOpen(false)}
+        onAutoFitSingle={(item, startMin) =>
+          applyReplanToDate(item, todayKey, startMin)
+        }
+        onAutoFitAll={handleAutoFitAllOverdue}
+        onPickTime={(item) => {
+          setIsReplanOpen(false);
+          setSheetTask({
+            ...item.task,
+            scheduledDate: todayKey,
+            startMinutes: chainedStartMinutes,
+          });
+        }}
+        onMoveTomorrow={(item) =>
+          applyReplanToDate(item, addDays(todayKey, 1), item.startMinutes)
+        }
+        onMoveToInbox={(item) => applyReplanToDate(item, todayKey, null)}
+        onDoneOrSkip={(item) => {
+          if (item.task.rrule && item.occurrence) {
+            applyReplanToDate(item, todayKey, null);
+          } else {
+            handleToggleTask(item.task.id);
+          }
+        }}
+      />
+
+      <AIIntakeSheet
+        isOpen={isAIIntakeOpen}
+        selectedDateKey={selectedDateKey}
+        timezone={timezone}
+        existingDayOccurrences={dayOccurrences}
+        onClose={() => setIsAIIntakeOpen(false)}
+        onSaveDrafts={handleSaveAIDrafts}
+      />
+
       {sheetTask && (
         <TaskSheet
           initialTask={sheetTask}
           defaultDateKey={selectedDateKey}
           defaultStartMinutes={chainedStartMinutes}
+          timezone={timezone}
+          energySettings={energySettings}
+          dayScheduledItems={dayScheduledItems}
+          recentHistory={recentHistory}
           onClose={() => setSheetTask(null)}
-          onSave={handleSaveTask}
-          onDelete={handleDeleteTask}
+          onSave={handleSaveTaskSheet}
+          onDelete={handleDeleteTaskSheet}
           onStartFocus={handleStartFocus}
+          onOpenAIIntake={() => {
+            setSheetTask(null);
+            setIsAIIntakeOpen(true);
+          }}
         />
       )}
 

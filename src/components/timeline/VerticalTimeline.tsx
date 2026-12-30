@@ -41,14 +41,14 @@ interface VerticalTimelineProps {
   dayEndHour: number;
   occurrences: ExpandedOccurrence[];
   unscheduledTasks: Task[];
-  rolloverCount: number;
+  overdueCount: number;
   onToggleComplete: (occ: ExpandedOccurrence) => void;
   onOpenOccurrence: (occ: ExpandedOccurrence) => void;
   onMoveOccurrence: (occ: ExpandedOccurrence, newStartMinutes: number) => void;
   onResizeOccurrence: (occ: ExpandedOccurrence, newDurationMinutes: number) => void;
   onEditUnscheduledTask: (task: Task) => void;
   onAutoScheduleTask: (taskId: string) => void;
-  onRolloverTasks: () => void;
+  onOpenReplan: () => void;
   onRequestCreate: (payload: CreateRequestPayload) => void;
 }
 
@@ -79,14 +79,14 @@ export function VerticalTimeline({
   dayEndHour,
   occurrences,
   unscheduledTasks,
-  rolloverCount,
+  overdueCount,
   onToggleComplete,
   onOpenOccurrence,
   onMoveOccurrence,
   onResizeOccurrence,
   onEditUnscheduledTask,
   onAutoScheduleTask,
-  onRolloverTasks,
+  onOpenReplan,
   onRequestCreate,
 }: VerticalTimelineProps) {
   const isToday = selectedDateKey === todayKey;
@@ -396,23 +396,27 @@ export function VerticalTimeline({
 
   return (
     <div className={`view-body ${drag?.active ? 'timeline-dragging-active' : ''}`}>
-      {isToday && rolloverCount > 0 && (
-        <div className="rollover-bar">
-          <span>
-            <strong className="tnum" style={{ color: 'var(--ink-primary)' }}>
-              {rolloverCount}
-            </strong>{' '}
-            unfinished {rolloverCount === 1 ? 'task' : 'tasks'} from earlier
+      {isToday && overdueCount > 0 && (
+        <button
+          type="button"
+          className="replan-pill-row"
+          onClick={onOpenReplan}
+        >
+          <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
+            <span className="replan-dot" aria-hidden="true" />
+            <span>
+              <strong className="tnum">{overdueCount}</strong> unfinished from earlier
+            </span>
           </span>
-          <button type="button" className="subtle-pill-btn" onClick={onRolloverTasks}>
-            <RotateCcw size={13} strokeWidth={1.75} />
-            <span>Move to Today</span>
-          </button>
-        </div>
+          <span className="replan-cta">
+            <RotateCcw size={12} strokeWidth={1.75} />
+            <span>Replan</span>
+          </span>
+        </button>
       )}
 
       {unscheduledTasks.length > 0 && (
-        <section aria-label="Unscheduled To-Dos">
+        <section aria-label="Unscheduled To-Dos" className="mobile-only-inbox-tray">
           <div className="section-heading">
             <span>Inbox Queue</span>
             <span className="tnum">{unscheduledTasks.length}</span>

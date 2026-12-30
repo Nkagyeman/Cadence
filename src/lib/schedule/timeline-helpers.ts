@@ -1,12 +1,14 @@
 import { Temporal } from 'temporal-polyfill';
 import type { Habit, Task } from '../../types';
-import { minutesFromDayStart, minutesToPx } from './timeline-math';
+import { expandOccurrences } from './recurrence';
+import { findFreeGaps, getDayBoundsUtc, minutesFromDayStart, minutesToPx } from './timeline-math';
 import type {
   CategoryColorToken,
   EnergyLevel,
   ExpandedOccurrence,
   PositionedBlock,
   ScheduledItem,
+  TimeBlockInput,
 } from './types';
 import { categoryToColorToken } from './visuals';
 
@@ -341,4 +343,142 @@ export function mergeLayoutWithSlots(
   });
   const slots = computeVisualBlockSlots(inputs, dayStartMs);
   return new Map(slots.map((s) => [s.id, s]));
+}
+
+export interface OverdueOccurrenceItem {
+  key: string;
+  task: Task;
+  occurrence: ExpandedOccurrence | null;
+  scheduledDate: string;
+  startMinutes: number;
+  durationMinutes: number;
+}
+
+/**
+ * Finds unfinished scheduled tasks & expanded recurring occurrences strictly before
+ * `todayKey` within a sensible lookback window (default 14 days).
+ */
+export function findOverdueItems(
+  tasks: Task[],
+  todayKey: string,
+  timezone: string,
+  lookbackDays = 14
+): OverdueOccurrenceItem[] {
+  let lookbackStartKey = todayKey;
+  try {
+    lookbackStartKey = Temporal.PlainDate.from(todayKey)
+      .subtract({ days: lookbackDays })
+      .toString();
+  } catch {
+    return [];
+  }
+
+  const startBounds = getDayBoundsUtc(lookbackStartKey, timezone);
+  const todayBounds = getDayBoundsUtc(todayKey, timezone);
+
+  const taskScheduledItems = toScheduledItemsFromState(
+    tasks.filter((t) => !t.isAllDay),
+    [],
+    timezone
+  );
+
+  const expanded = expandOccurrences(
+    taskScheduledItems,
+    startBounds.startAt,
+    todayBounds.startAt,
+    timezone
+  );
+
+  const taskById = new Map(tasks.map((t) => [t.id, t]));
+  const overdue: OverdueOccurrenceItem[] = [];
+
+  for (const occ of expanded) {
+    if (occ.completed || occ.isAllDay) continue;
+    const occDate = occ.localStart.slice(0, 10);
+    if (occDate >= todayKey) continue;
+
+    const sourceTask = taskById.get(occ.seriesId ?? occ.sourceId);
+    if (!sourceTask) continue;
+
+    const occDayBounds = getDayBoundsUtc(occDate, timezone);
+    const startMin = Math.max(
+      0,
+      Math.round(minutesFromDayStart(occ.startAt, occDayBounds.startAt))
+    );
+
+    overdue.push({
+      key: occ.instanceId,
+      task: sourceTask,
+      occurrence: occ,
+      scheduledDate: occDate,
+      startMinutes: startMin,
+      durationMinutes: occ.durationMinutes,
+    });
+  }
+
+  return overdue;
+}
+
+export interface AutoFitProposal {
+  key: string;
+  proposedStartMinutes: number | null;
+  proposedEndMinutes: number | null;
+}
+
+/**
+ * Computes sequential conflict-free auto-fit slots on `targetDateKey` for overdue items
+ * using Turn 2's `findFreeGaps`, updating busy intervals as each item is placed.
+ */
+export function computeAutoFitPlan(
+  items: Array<{ key: string; durationMinutes: number }>,
+  existingBlocks: TimeBlockInput[],
+  targetDateKey: string,
+  timezone: string,
+  dayStartHour: number,
+  dayEndHour: number,
+  minStartMinutesOverride?: number
+): AutoFitProposal[] {
+  const bounds = getDayBoundsUtc(targetDateKey, timezone);
+  const windowStartMin = Math.max(
+    dayStartHour * 60,
+    minStartMinutesOverride ?? dayStartHour * 60
+  );
+  const windowEndMin = Math.max(windowStartMin + 30, dayEndHour * 60);
+
+  const windowStartAt = new Date(bounds.startMs + windowStartMin * 60000).toISOString();
+  const windowEndAt = new Date(bounds.startMs + windowEndMin * 60000).toISOString();
+
+  const busy: TimeBlockInput[] = existingBlocks.map((b) => ({ ...b }));
+  const proposals: AutoFitProposal[] = [];
+
+  for (const item of items) {
+    const dur = Math.max(15, item.durationMinutes);
+    const gaps = findFreeGaps(busy, windowStartAt, windowEndAt, dur);
+    if (gaps.length === 0) {
+      proposals.push({
+        key: item.key,
+        proposedStartMinutes: null,
+        proposedEndMinutes: null,
+      });
+      continue;
+    }
+
+    const chosen = gaps[0];
+    const startMin = Math.round(
+      minutesFromDayStart(chosen.startAt, bounds.startAt)
+    );
+    const endMin = startMin + dur;
+    busy.push({
+      id: `autofit-${item.key}`,
+      startAt: chosen.startMs,
+      endAt: chosen.startMs + dur * 60000,
+    });
+    proposals.push({
+      key: item.key,
+      proposedStartMinutes: startMin,
+      proposedEndMinutes: endMin,
+    });
+  }
+
+  return proposals;
 }
